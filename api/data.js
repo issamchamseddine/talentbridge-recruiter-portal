@@ -25,9 +25,14 @@ async function ghl() {
     const or = await fetch('https://services.leadconnectorhq.com/opportunities/search?location_id=' + loc + '&pipeline_id=' + p.id + '&limit=100', { headers: H });
     const oj = await or.json();
     if (!or.ok) return { available: false, reason: oj.message || 'GHL answered ' + or.status };
-    const byEmail = {};
-    for (const o of (oj.opportunities || [])) { const e = String((o.contact && o.contact.email) || '').toLowerCase(); if (e) byEmail[e] = { stage: stage[o.pipelineStageId] || 'Unknown stage' }; }
-    return { available: true, pipeline: p.name, count: (oj.opportunities || []).length, byEmail };
+    const byEmail = {}, byName = {};
+    for (const o of (oj.opportunities || [])) {
+      const st = { stage: stage[o.pipelineStageId] || 'Unknown stage' };
+      const e = String((o.contact && o.contact.email) || '').toLowerCase(); if (e) byEmail[e] = st;
+      if (o.name) byName[String(o.name).trim().toLowerCase()] = st;
+      if (o.contact && o.contact.name) byName['contact:' + String(o.contact.name).trim().toLowerCase()] = st;
+    }
+    return { available: true, pipeline: p.name, count: (oj.opportunities || []).length, byEmail, byName };
   } catch (e) { return { available: false, reason: String(e.message || e) }; }
 }
 
