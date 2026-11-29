@@ -152,17 +152,26 @@ function criteria(r) {
     ...(q.languages || []).map(l => l.language + ' (' + l.min_level + ' or better)')];
   return parts.length ? parts.join(', ') : 'No requirements saved';
 }
+const MANUAL = ['Interview', 'Placed', 'Rejected'];            // stages a recruiter sets by hand in GoHighLevel
+function ghlHit(s) {
+  const g = D.ghl || {}; const c = s.rc_candidates || {};
+  if (!g.available) return null;
+  const role = (D.roles.find(r => r.id === s.role_id) || {}).title || '';
+  const name = String(c.full_name || '').trim().toLowerCase();
+  return (g.byEmail || {})[String(c.email || '').toLowerCase()] || (g.byName || {})[(name + ' - ' + role).toLowerCase()] || (g.byName || {})['contact:' + name] || null;
+}
+function effStage(s) { const h = ghlHit(s); return (h && MANUAL.includes(h.stage)) ? h.stage : s.stage; }
 function ghlOf(s) {
-  const g = D.ghl || {}; const e = String(((s.rc_candidates || {}).email) || '').toLowerCase();
-  if (!g.available) return '';
-  if (s.stage === 'Shortlisted') return '';
-  const hit = g.byEmail && g.byEmail[e];
-  return hit ? '<br><small class="ghl-yes">In GHL: ' + esc(hit.stage) + '</small>' : '<br><small class="ghl-no">Not imported into GHL yet</small>';
+  if (!(D.ghl || {}).available) return '';
+  const h = ghlHit(s);
+  if (!h) return '<br><small class="ghl-no">Not in GHL yet</small>';
+  if (h.stage !== s.stage && !MANUAL.includes(h.stage)) return '<br><small class="ghl-no">GHL shows ' + esc(h.stage) + ' (out of sync)</small>';
+  return '<br><small class="ghl-yes">In GHL: ' + esc(h.stage) + '</small>';
 }
 function ghlBar() {
   const g = D.ghl || {};
-  const stat = g.available ? '<b>GoHighLevel connected:</b> pipeline "' + esc(g.pipeline) + '" holds ' + g.count + ' candidate card' + (g.count === 1 ? '' : 's') + '.' : '<b>GoHighLevel:</b> not connected yet (' + esc(g.reason || 'no information') + ').';
-  return '<div class="ghlbar"><span>' + stat + ' The course token is read-only, so approved candidates are added with GHL\'s own CSV import.</span><button class="btn primary" data-csv="1">Download candidates for GHL (CSV)</button></div>';
+  if (!g.available) return '';
+  return '<div class="ghlbar"><span><b>GoHighLevel connected:</b> the pipeline "' + esc(g.pipeline) + '" holds ' + g.count + ' candidate card' + (g.count === 1 ? '' : 's') + '. Each approved candidate below shows whether GoHighLevel has their card.</span></div>';
 }
 function downloadCsv() {
   const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -178,6 +187,7 @@ function downloadCsv() {
 function sentCount(id) { return D.outreach.filter(o => o.shortlist_id === id && o.status === 'sent').length; }
 function outreachText(s) {
   const n = sentCount(s.id);
+  if (MANUAL.includes(effStage(s))) return 'Managed in GoHighLevel';
   if (s.stage === 'Replied') return 'Replied, sequence stopped';
   if (s.stage === 'Shortlisted') return 'Waiting for your approval';
   return n ? n + ' of 3 emails sent' : 'Queued';
@@ -197,9 +207,9 @@ function rolesView() {
         return '<tr><td class="name"><b>' + esc(c.full_name) + '</b><small>' + esc([c.city, c.country].filter(Boolean).join(', ')) + '</small></td>' +
           '<td><div class="score"><span>' + s.score + '</span><i style="--w:' + Math.min(100, s.score) + '%"></i></div></td>' +
           '<td class="why">' + esc(why[0]) + '<br><span class="muted">' + esc(why[1] || '') + '</span></td>' +
-          '<td><span class="badge b-' + s.stage + '">' + s.stage + '</span>' + ghlOf(s) + '</td><td class="muted">' + outreachText(s) + '</td><td>' + cvCell(s) + '</td></tr>'; }).join('') + '</tbody></table>'
+          '<td><span class="badge b-' + effStage(s) + '">' + effStage(s) + '</span>' + ghlOf(s) + '</td><td class="muted">' + outreachText(s) + '</td><td>' + cvCell(s) + '</td></tr>'; }).join('') + '</tbody></table>'
       : '<p class="empty">' + (r.status === 'pending_approval' ? 'Approve the job description in Slack and the shortlist will be created.' : 'No shortlist for this role.') + '</p>';
-    return '<article class="role"><div class="role-head"><div><h2>' + esc(r.title) + '</h2><p class="client">' + esc([r.client_company, r.client_name].filter(Boolean).join(', ')) +
+    return '<article class="role"><div class="role-head"><div><h2>' + esc(r.title) + '</h2><p class="client">' + esc([r.client_company, String(r.client_name || '').replace(/not discussed/ig, '').trim()].filter(Boolean).join(', ')) +
       ' &nbsp;|&nbsp; created ' + date(r.created_at) + '</p></div><span class="badge b-' + r.status + '">' + (STATUS[r.status] || r.status) + '</span></div>' +
       '<p class="req"><strong>Searching for:</strong> ' + esc(criteria(r.requirements)) + '</p>' +
       '<details data-k="jd-' + r.id + '"><summary>Job description</summary><div class="jd">' + md(r.jd_markdown) + '</div></details>' + table + '</article>';
@@ -209,10 +219,10 @@ function rolesView() {
 function pipelineView() {
   const roleName = Object.fromEntries(D.roles.map(r => [r.id, r.title]));
   return ghlBar() + '<div class="lanes">' + STAGES.map(st => {
-    const items = D.shortlists.filter(s => s.stage === st);
+    const items = D.shortlists.filter(s => effStage(s) === st);
     return '<section class="lane"><h3>' + st + '<span>' + items.length + '</span></h3>' + (items.length ? items.map(s => '<div class="item"><b>' + esc((s.rc_candidates || {}).full_name) +
       '</b><span>' + esc(roleName[s.role_id] || '') + '</span><span>Fit ' + s.score + ' | ' + outreachText(s) + '</span>' + ghlOf(s).replace('<br>', '') + '</div>').join('') : '<span class="muted">Nobody here yet</span>') + '</section>';
-  }).join('') + '</div><p class="muted" style="margin-top:12px">Stages: a candidate is Shortlisted by the search, Approved by a recruiter in Slack, Contacted when the first email is sent, and Replied when they answer (the email sequence then stops). Interview, Placed and Rejected are set by the recruiter.</p>';
+  }).join('') + '</div><p class="muted" style="margin-top:12px">Stages: a candidate is Shortlisted by the search, Approved by a recruiter in Slack, Contacted when the first email is sent, and Replied when they answer (the email sequence then stops). The copilot sets these four, in the database and in GoHighLevel. Interview, Placed and Rejected are set by a recruiter by moving the card in GoHighLevel, and this page follows.</p>';
 }
 
 function flaggedView() {
@@ -248,7 +258,7 @@ function testView() {
 }
 
 function render() {
-  const counts = Object.fromEntries(STAGES.map(s => [s, D.shortlists.filter(x => x.stage === s).length]));
+  const counts = Object.fromEntries(STAGES.map(s => [s, D.shortlists.filter(x => effStage(x) === s).length]));
   const open = D.roles.filter(r => r.status === 'open').length;
   const passed = D.tests.filter(t => t.passed).length;
   const nav = [['roles', 'Roles', open + ' open', ''], ['pipeline', 'Pipeline', D.shortlists.length, ''], ['flagged', 'Flagged CVs', D.flagged.length, D.flagged.length ? 'warn' : ''], ['test', 'Bot test', D.tests.length ? passed + '/' + D.tests.length : '-', '']];
