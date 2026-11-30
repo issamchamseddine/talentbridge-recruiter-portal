@@ -160,9 +160,15 @@ function ghlHit(s) {
   const name = String(c.full_name || '').trim().toLowerCase();
   return (g.byEmail || {})[String(c.email || '').toLowerCase()] || (g.byName || {})[(name + ' - ' + role).toLowerCase()] || (g.byName || {})['contact:' + name] || null;
 }
-function effStage(s) { const h = ghlHit(s); return (h && MANUAL.includes(h.stage)) ? h.stage : s.stage; }
+// GoHighLevel keeps ONE card per person, so it can only agree with that person's most recently changed row.
+function isLatest(s) {
+  const mine = new Date(s.updated_at || s.approved_at || 0).getTime();
+  return !D.shortlists.some(o => o.candidate_id === s.candidate_id && o.id !== s.id && (new Date(o.updated_at || o.approved_at || 0).getTime() > mine || (new Date(o.updated_at || o.approved_at || 0).getTime() === mine && o.id > s.id)));
+}
+function effStage(s) { const h = isLatest(s) ? ghlHit(s) : null; return (h && MANUAL.includes(h.stage)) ? h.stage : s.stage; }
 function ghlOf(s) {
   if (!(D.ghl || {}).available) return '';
+  if (!isLatest(s)) return '<br><small class="muted">GHL card follows this candidate\'s latest role</small>';
   const h = ghlHit(s);
   if (!h) return '<br><small class="ghl-no">Not in GHL yet</small>';
   if (h.stage !== s.stage && !MANUAL.includes(h.stage)) return '<br><small class="ghl-no">GHL shows ' + esc(h.stage) + ' (out of sync)</small>';
