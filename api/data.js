@@ -41,7 +41,7 @@ module.exports = async (req, res) => {
     if (!URL_ || !KEY) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_KEY are not set in the Vercel project settings');
     const [roles, shortlists, outreach, flagged, candidates, latest, ghlInfo] = await Promise.all([
       q('rc_roles?select=id,title,client_company,client_name,status,requirements,jd_markdown,created_at,approved_by,approved_at&order=created_at.desc'),
-      q('rc_shortlists?select=id,role_id,candidate_id,score,reason,cv_file,stage,approved_at,rc_candidates(full_name,email,phone,city,country,read_method,needs_review)&order=score.desc'),
+      q('rc_shortlists?select=id,role_id,candidate_id,score,reason,cv_file,stage,approved_at,updated_at,rc_candidates(full_name,email,phone,city,country,read_method,needs_review)&order=score.desc'),
       q('rc_outreach?select=shortlist_id,step,status'),
       q('rc_cv_files?select=file_name,status,note,read_method,needs_review,candidate_id,rc_candidates(full_name)&or=(status.eq.unreadable,needs_review.eq.true)&order=file_name'),
       q('rc_candidates?select=id,full_name,source_file,read_method,needs_review,review_reason&status=eq.active&order=full_name'),
