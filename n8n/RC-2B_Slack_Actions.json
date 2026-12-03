@@ -1,0 +1,670 @@
+{
+  "name": "RC-2B Slack Actions",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rc-slack-actions",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "9403b37d-77de-5ccc-9526-775200e9410d",
+      "name": "Slack Actions",
+      "webhookId": "9b1b922a-aded-503d-b487-6936c246a0dc"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fd333923-9a6d-5009-a23f-0b5aecaa3169",
+              "name": "supabase_url",
+              "value": "https://hrjekichizuchrirjjur.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "382be06f-0ff0-56ea-aed7-be3795b16a6c",
+              "name": "ghl_webhook_approved",
+              "value": "PASTE-APPROVED-WEBHOOK-URL",
+              "type": "string"
+            },
+            {
+              "id": "1f149bec-e30f-5d8d-a10c-4f0aff54a16d",
+              "name": "ghl_webhook_shortlisted",
+              "value": "PASTE-SHORTLISTED-WEBHOOK-URL",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "cab67926-2f4c-5d2d-8151-d7ea50bef0be",
+      "name": "Bot Config"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Reads the Slack button click and decides what to do.\nlet p;\ntry { p = typeof $json.body.payload === 'string' ? JSON.parse($json.body.payload) : $json.body.payload; } catch (e) { p = null; }\nif (!p || p.type !== 'block_actions' || !Array.isArray(p.actions) || !p.actions.length) return [{ json: { route: 'ignore' } }];\nconst a = p.actions[0], value = String(a.value || ''), msg = p.message || {};\nconst user = (p.user && (p.user.username || p.user.name || p.user.id)) || 'unknown';\nconst user_id = p.user && p.user.id;\nconst channel = (p.channel && p.channel.id) || (p.container && p.container.channel_id);\nconst ts = msg.ts || (p.container && p.container.message_ts);\nconst thread_ts = msg.thread_ts || ts;\nlet route = 'ignore', role_id = null, shortlist_id = null, decision = '';\nif (a.action_id === 'approve_jd' || a.action_id === 'reject_jd') { route = 'role'; role_id = Number(value); decision = a.action_id === 'approve_jd' ? 'approve' : 'reject'; }\nelse if (a.action_id === 'approve_one') { route = 'shortlist'; const parts = value.split(':'); role_id = Number(parts[0]); shortlist_id = Number(parts[1]); }\nelse if (a.action_id === 'approve_all') { route = 'shortlist'; role_id = Number(value); }\nif (route !== 'ignore' && !role_id) route = 'ignore';\nconst kept = (Array.isArray(msg.blocks) ? msg.blocks : []).filter(b => b.type !== 'actions');\nkept.push({ type: 'context', elements: [{ type: 'mrkdwn', text: decision === 'approve' ? `:white_check_mark: *Approved* by <@${user_id}>. Searching for candidates...` : `:x: *Rejected* by <@${user_id}>. Nothing was sent.` }] });\nreturn [{ json: { route, role_id, shortlist_id, decision, user, user_id, channel, ts, thread_ts, text: msg.text || 'Job description', updated_blocks: kept } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "id": "b72a7417-0496-5f3d-86f6-e96ad4885dec",
+      "name": "Parse Action"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.route === 'role' ? 0 : ($json.route === 'shortlist' ? 1 : 2) }}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        660,
+        300
+      ],
+      "id": "a13778ab-0693-5ab9-b9b7-854b2f7b0b8b",
+      "name": "Route Action"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_decide_role' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_role_id: $json.role_id, p_decision: $json.decision, p_user: $json.user }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        100
+      ],
+      "id": "148a1a9e-eda1-53ef-b77a-166682807764",
+      "name": "Decide Role",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "056e6282-387d-5834-b2ff-95b170fefab2",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        100
+      ],
+      "id": "793a9d9f-f015-593f-822d-48fcff7a8d75",
+      "name": "Role Changed?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.update",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Parse Action').first().json.channel, ts: $('Parse Action').first().json.ts, text: $('Parse Action').first().json.text, blocks: $('Parse Action').first().json.updated_blocks }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        100
+      ],
+      "id": "c726b40d-b22a-5a84-bf60-cef57baf47f4",
+      "name": "Update JD Message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "98e7190e-f68c-57c5-83d2-1e06804ae209",
+              "leftValue": "={{ $('Parse Action').first().json.decision === 'approve' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        100
+      ],
+      "id": "6c783615-fb20-5d01-8bc3-13b68c7af7c5",
+      "name": "Is Approval?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Takes the approved role from the database and prepares the search.\nconst role = $('Decide Role').first().json.role;\nreturn [{ json: { requirements: role.requirements, role_id: role.id, title: role.title } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        100
+      ],
+      "id": "cfd4dc4f-9120-53dc-949b-edec0d3a9afe",
+      "name": "Build Search Input"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": ""
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        2000,
+        100
+      ],
+      "id": "f0782e87-209d-5150-a34f-a01d37a752bd",
+      "name": "Find Candidates"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_save_shortlist' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_role_id: $('Build Search Input').first().json.role_id, p_results: $json.results || [] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        100
+      ],
+      "id": "1de306e3-b082-5f7b-b6dd-d58f5511055e",
+      "name": "Save Shortlist",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Builds the shortlist message: one block per candidate with an Approve button, plus Approve all.\nconst act = $('Parse Action').first().json;\nconst input = $('Build Search Input').first().json;\nconst search = $('Find Candidates').first().json;\nconst rows = ($json && Array.isArray($json.rows)) ? $json.rows : [];\nconst ans = String(search.answer_text || '');\nconst base = { channel: act.channel, thread_ts: act.thread_ts };\nconst CV_BASE = 'https://hrjekichizuchrirjjur.supabase.co/storage/v1/object/public/cvs/';\nconst cvUrl = (f) => CV_BASE + encodeURIComponent(f).replace(/\\(/g, '%28').replace(/\\)/g, '%29');\nif (!rows.length) return [{ json: { ...base, text: ':no_entry_sign: No suitable candidate found for *' + input.title + '*. No CV in the database meets every requirement, so nothing was shortlisted and nothing will be sent.', blocks: null } }];\nconst m = ans.match(/\\*Looking for:\\* (.*)/);\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: ('Shortlist for approval: ' + input.title).slice(0, 150) } },\n  { type: 'context', elements: [{ type: 'mrkdwn', text: ':mag: *Matched against:* ' + (m ? m[1] : 'the approved requirements') + '  |  ' + rows.length + ' candidate' + (rows.length === 1 ? '' : 's') }] }\n];\nrows.forEach((r, i) => {\n  const [meets, line2] = String(r.reason || '').split(' | ');\n  const ocr = ans.includes('`' + r.cv_file + '`  :mag:') ? '\\n   :mag: scanned CV read by OCR - please check it before approving' : '';\n  blocks.push({ type: 'section',\n    text: { type: 'mrkdwn', text: `*${i + 1}. ${r.full_name}* - *${r.score}/100*\\n   ${meets || ''}\\n   ${line2 || ''}\\n   CV: \\`${r.cv_file}\\`  <${cvUrl(r.cv_file)}|open CV>${ocr}`.slice(0, 2900) },\n    accessory: { type: 'button', text: { type: 'plain_text', text: 'Approve' }, action_id: 'approve_one', value: `${input.role_id}:${r.shortlist_id}` } });\n});\nblocks.push({ type: 'divider' });\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: 'Nothing is sent to any candidate until you approve. Approved candidates receive the outreach email sequence, which stops when they reply.' }] });\nblocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: `Approve all ${rows.length}` }, style: 'primary', action_id: 'approve_all', value: String(input.role_id) }] });\nreturn [{ json: { ...base, text: 'Shortlist for approval: ' + input.title, blocks } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        100
+      ],
+      "id": "efe9300a-d52c-5782-8665-c3b5fc5773bd",
+      "name": "Build Shortlist Message"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $json.channel, thread_ts: $json.thread_ts, text: $json.text, blocks: $json.blocks || undefined, unfurl_links: false }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        100
+      ],
+      "id": "2facde4d-c229-5ce4-9af8-82812de4fe99",
+      "name": "Post Shortlist"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_approve_shortlist' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_role_id: $json.role_id, p_shortlist_id: $json.shortlist_id, p_user: $json.user }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        500
+      ],
+      "id": "2e192d30-b70c-5c46-8673-b92ebfe38a44",
+      "name": "Approve Shortlist",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Parse Action').first().json.channel, thread_ts: $('Parse Action').first().json.thread_ts, text: ($json.count > 0) ? (':white_check_mark: <@' + $('Parse Action').first().json.user_id + '> approved ' + $json.count + ' candidate' + ($json.count === 1 ? '' : 's') + ' for outreach: ' + $json.names.join(', ') + '.') : ':information_source: Nothing to approve - these candidates were already approved.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        500
+      ],
+      "id": "041bab69-8dc0-5906-8e75-7f6543b76c08",
+      "name": "Post Approval Notice"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One item per newly approved candidate, shaped for the GoHighLevel webhook.\nconst rows = ($json && Array.isArray($json.candidates)) ? $json.candidates : [];\nreturn rows.map(c => {\n  const parts = String(c.full_name || '').trim().split(/\\s+/);\n  return { json: { first_name: parts.shift() || '', last_name: parts.join(' '), full_name: c.full_name, email: c.email || '', phone: c.phone || '',\n    role: c.role, opportunity_name: c.full_name + ' - ' + c.role, stage: 'Approved', score: c.score, cv_file: c.cv_file, source: 'TalentBridge copilot' } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        620
+      ],
+      "id": "fd2bda19-a47c-5ce1-b8e0-edd845d35b84",
+      "name": "Split Approved"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.ghl_webhook_approved }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        620
+      ],
+      "id": "516be8c6-8adc-5bc5-9491-e9ecd4431b34",
+      "name": "Send to GHL",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Parse Action').first().json.channel, thread_ts: $('Parse Action').first().json.thread_ts, text: ($json.statusCode === 200) ? (':link: *' + $('Split Approved').item.json.full_name + '* was added to the GoHighLevel candidate pipeline (Approved).') : (':warning: Could not reach GoHighLevel for *' + $('Split Approved').item.json.full_name + '*. The approval is saved here, so nothing is lost.') }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        620
+      ],
+      "id": "014da45e-b6b4-5856-8159-b0b7e23ee72a",
+      "name": "Post GHL Notice"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postEphemeral",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Parse Action').first().json.channel, user: $('Parse Action').first().json.user_id, thread_ts: $('Parse Action').first().json.thread_ts, text: ':information_source: This job description was already approved or rejected, so nothing changed. If it was approved, the shortlist is in this thread.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        -40
+      ],
+      "id": "dfcc3ffb-3bba-5a81-9f26-34f95bf05174",
+      "name": "Already Handled Notice"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One item per shortlisted candidate, shaped for the GoHighLevel webhook (stage Shortlisted).\nconst rows = ($json && Array.isArray($json.rows)) ? $json.rows : [];\nreturn rows.map(c => {\n  const parts = String(c.full_name || '').trim().split(/\\s+/);\n  return { json: { first_name: parts.shift() || '', last_name: parts.join(' '), full_name: c.full_name, email: c.email || '', phone: c.phone || '',\n    role: c.role, opportunity_name: c.full_name + ' - ' + c.role, stage: 'Shortlisted', score: c.score, cv_file: c.cv_file, source: 'TalentBridge copilot' } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        -60
+      ],
+      "id": "3a10a830-851b-5b4f-8c60-8076e1b520da",
+      "name": "Split Shortlisted"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.ghl_webhook_shortlisted }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        -60
+      ],
+      "id": "23db11c5-d362-56b1-8e0d-fb615d6d5f96",
+      "name": "Send Shortlisted to GHL",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## RC-2B Slack Actions (button clicks)\nHandles the buttons posted by RC-2A and by this workflow.\n\n- **Approve** on a job description: the role becomes *open*, the search engine (RC-S) finds the best candidates, they are saved as the role's shortlist and posted with an Approve button each plus **Approve all**.\n- **Reject** on a job description: the role is closed, nothing else happens.\n- **Approve** on a candidate / **Approve all**: the candidate's stage becomes *Approved* (outreach picks them up) and each approved candidate is also sent to the GoHighLevel Inbound Webhook for the Approved stage. When the shortlist is created, every shortlisted candidate is sent to the webhook of the Shortlisted stage, so the card appears in that column.\n\nClicks are double-click safe: the database only changes a role or candidate that is still waiting, and the recruiter gets a private note (visible only to them) saying it was already handled.\n\n**Before the first run**\n1. Node **Bot Config**: Supabase URL is set; paste the Inbound Webhook URLs of your GHL workflows into ghl_webhook_approved and ghl_webhook_shortlisted.\n2. Credentials: **Decide Role / Save Shortlist / Approve Shortlist** = Supabase API; **Update JD Message / Already Handled Notice / Post Shortlist / Post Approval Notice / Post GHL Notice** = Slack Bot Token (Header Auth).\n3. Node **Find Candidates**: pick the workflow *RC-S Search Engine*.\n4. Publish, then paste the PRODUCTION URL of **Slack Actions** into Slack > Interactivity & Shortcuts > Request URL.",
+        "height": 470,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -330
+      ],
+      "id": "66bff5f0-e71f-568e-9c03-48bb754f3007",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "Slack Actions": {
+      "main": [
+        [
+          {
+            "node": "Bot Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Config": {
+      "main": [
+        [
+          {
+            "node": "Parse Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Action": {
+      "main": [
+        [
+          {
+            "node": "Route Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Action": {
+      "main": [
+        [
+          {
+            "node": "Decide Role",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Approve Shortlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Role": {
+      "main": [
+        [
+          {
+            "node": "Role Changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update JD Message": {
+      "main": [
+        [
+          {
+            "node": "Is Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Search Input": {
+      "main": [
+        [
+          {
+            "node": "Find Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Candidates": {
+      "main": [
+        [
+          {
+            "node": "Save Shortlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Shortlist": {
+      "main": [
+        [
+          {
+            "node": "Build Shortlist Message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Shortlisted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Shortlisted": {
+      "main": [
+        [
+          {
+            "node": "Send Shortlisted to GHL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Shortlist Message": {
+      "main": [
+        [
+          {
+            "node": "Post Shortlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve Shortlist": {
+      "main": [
+        [
+          {
+            "node": "Post Approval Notice",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Approved": {
+      "main": [
+        [
+          {
+            "node": "Send to GHL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to GHL": {
+      "main": [
+        [
+          {
+            "node": "Post GHL Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Role Changed?": {
+      "main": [
+        [
+          {
+            "node": "Update JD Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Handled Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Approval?": {
+      "main": [
+        [
+          {
+            "node": "Build Search Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

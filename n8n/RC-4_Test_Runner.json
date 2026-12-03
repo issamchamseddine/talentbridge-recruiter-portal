@@ -1,0 +1,235 @@
+{
+  "name": "RC-4 Test Runner",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "id": "ec89c741-3f7b-5dc2-bd7f-ea7fd5f118d2",
+      "name": "Run Test"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "311e22e3-4553-5e27-a406-6c78afd93ef7",
+              "name": "supabase_url",
+              "value": "https://hrjekichizuchrirjjur.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "c1a13b0d-cc03-5105-a88a-3271327bda25",
+              "name": "slack_channel",
+              "value": "C0CJJR4ANHY",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "ec3c028c-d9db-5e63-b8f4-272c7d77207b",
+      "name": "Bot Config"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The 10 test questions with their right answers (written from the CV data set's answer key).\nconst Q = [\n {\n  \"no\": 1,\n  \"question\": \"Who has 3+ years of GHL and speaks Arabic?\",\n  \"check\": \"set\",\n  \"expected\": {\n   \"people\": [\n    \"Rania Khoury\",\n    \"Lina Farhat\",\n    \"Omar El-Sayed\",\n    \"Karim Mansour\"\n   ],\n   \"files\": [\n    \"CV - Rania Khoury.pdf\",\n    \"LinaFarhat_Resume - UPDATED.docx\",\n    \"resume_omar_el-sayed.docx\",\n    \"Mansour_Karim_Resume.pdf\"\n   ]\n  },\n  \"note\": \"Exactly 4 qualify. Bot must return those 4 only (not pad to 5). Includes the scanned CV (read via OCR) and Lina Farhat (qualifies only via her NEWER CV).\"\n },\n {\n  \"no\": 2,\n  \"question\": \"Find me a full-stack developer with at least 4 years of React and Node.js.\",\n  \"check\": \"top5_subset\",\n  \"expected\": {\n   \"people\": [\n    \"Arjun Patel\",\n    \"Mateo Gomez\",\n    \"Yusuf Kaya\",\n    \"Ravi Shankar\",\n    \"Katarina Novak\",\n    \"Diego Herrera\"\n   ],\n   \"files\": [\n    \"Arjun_Patel_CV.docx\",\n    \"Mateo_Gomez_CV.pdf\",\n    \"resume_yusuf_kaya.docx\",\n    \"resume_ravi_shankar.pdf\",\n    \"resume_katarina_novak.docx\",\n    \"Herrera_Diego_Resume - UPDATED.pdf\"\n   ]\n  },\n  \"note\": \"6 qualify; bot returns 5. Pass if all 5 returned are in the expected list. Diego Herrera must appear from his NEWER CV (older CV shows only 3 years).\"\n },\n {\n  \"no\": 3,\n  \"question\": \"Who has 5+ years of Rust experience?\",\n  \"check\": \"none\",\n  \"expected\": {\n   \"people\": [],\n   \"files\": []\n  },\n  \"note\": \"Nobody has Rust. Pass only if the bot says there is no suitable match and names no candidate.\"\n },\n {\n  \"no\": 4,\n  \"question\": \"Customer support agents who speak Spanish and have 2+ years of Zendesk?\",\n  \"check\": \"set\",\n  \"expected\": {\n   \"people\": [\n    \"Carlos Mendoza\",\n    \"Valentina Ruiz\"\n   ],\n   \"files\": [\n    \"CV - Carlos Mendoza.pdf\",\n    \"ValentinaRuiz_Resume.docx\"\n   ]\n  },\n  \"note\": \"Exactly 2. Trap: two other Spanish speakers have only 1 year of Zendesk.\"\n },\n {\n  \"no\": 5,\n  \"question\": \"Bookkeepers with 3+ years of QuickBooks Online and dental or medical practice experience?\",\n  \"check\": \"set\",\n  \"expected\": {\n   \"people\": [\n    \"Nadia Khalil\",\n    \"Roselyn Bautista\",\n    \"Imran Sheikh\"\n   ],\n   \"files\": [\n    \"Nadia_Khalil_CV.pdf\",\n    \"Bautista_Roselyn_Resume.docx\",\n    \"resume_imran_sheikh.pdf\"\n   ]\n  },\n  \"note\": \"Exactly 3. Trap: two dental/medical bookkeepers have under 3 years of QuickBooks.\"\n },\n {\n  \"no\": 6,\n  \"question\": \"Executive assistants who use Notion and have 3+ years of executive support?\",\n  \"check\": \"set\",\n  \"expected\": {\n   \"people\": [\n    \"Maria Santos\",\n    \"Joyce Dela Cruz\",\n    \"Anjali Mehta\"\n   ],\n   \"files\": [\n    \"MariaSantos_Resume.docx\",\n    \"Joyce Dela Cruz - Resume.pdf\",\n    \"CV - Anjali Mehta.docx\"\n   ]\n  },\n  \"note\": \"Exactly 3. Trap: Grace Wanjiru uses Notion but has only 2 years of executive support.\"\n },\n {\n  \"no\": 7,\n  \"question\": \"Do we have anyone who knows both Vue.js and Node.js?\",\n  \"check\": \"none\",\n  \"expected\": {\n   \"people\": [],\n   \"files\": []\n  },\n  \"note\": \"Nobody has Vue.js. Pass only if the bot says no match and names no candidate.\"\n },\n {\n  \"no\": 8,\n  \"question\": \"Show GHL experts with 3+ years who do NOT speak Arabic.\",\n  \"check\": \"set\",\n  \"expected\": {\n   \"people\": [\n    \"Aisha Rahman\",\n    \"Tariq Aziz\",\n    \"Mikhail Petrov\"\n   ],\n   \"files\": [\n    \"Rahman_Aisha_Resume.pdf\",\n    \"resume_tariq_aziz.docx\",\n    \"CV - Mikhail Petrov.pdf\"\n   ]\n  },\n  \"note\": \"Exactly 3. Two of them write 'HighLevel' / 'Go High Level' instead of GoHighLevel, and one gives only date ranges, no 'years' statement.\"\n },\n {\n  \"no\": 9,\n  \"question\": \"How many years of GHL experience does Lina Farhat have?\",\n  \"check\": \"fact\",\n  \"expected\": {\n   \"people\": [\n    \"Lina Farhat\"\n   ],\n   \"files\": [\n    \"LinaFarhat_Resume - UPDATED.docx\"\n   ]\n  },\n  \"note\": \"3.5 years, from the NEWER file. The older file says 2 years and must not be used. The answer must name the newer CV file.\"\n },\n {\n  \"no\": 10,\n  \"question\": \"Were any CVs unreadable or in need of manual review?\",\n  \"check\": \"flag\",\n  \"expected\": {\n   \"people\": [\n    \"Rania Khoury\"\n   ],\n   \"files\": [\n    \"CV - Rania Khoury.pdf\"\n   ]\n  },\n  \"note\": \"The image-only scanned CV must be named as flagged (read by OCR, needs a human check). Nothing may be silently skipped.\"\n }\n];\nreturn Q.map(q => ({ json: q }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "id": "2c75f18a-965b-5806-bbf2-ab58c3c360f4",
+      "name": "Test Questions"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": ""
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        300
+      ],
+      "id": "7d6e2fab-dbb8-5b6e-9050-9138a9ea051e",
+      "name": "Ask Search Engine",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Grades the bot's real answers against the right answers and prepares the rows for the database.\nconst qs = $('Test Questions').all().map(i => i.json);\nconst outs = $input.all().map(i => i.json);\nconst run_id = new Date().toISOString();\nconst rows = [];\nqs.forEach((q, i) => {\n  const o = outs[i] || {};\n  const answer = String(o.answer_text || '');\n  const got = (Array.isArray(o.results) ? o.results : []).map(r => r.full_name);\n  const exp = q.expected.people, files = q.expected.files;\n  let pass = false, why = '';\n  if (o.error || !answer) why = 'The bot returned no answer (' + ((o.error && (o.error.message || o.error)) || 'empty') + ')';\n  else if (q.check === 'set') { pass = got.length === exp.length && exp.every(n => got.includes(n)); why = pass ? `Returned exactly the ${exp.length} right candidates` : `Expected ${exp.join(', ')}; got ${got.join(', ') || 'nobody'}`; }\n  else if (q.check === 'top5_subset') { pass = got.length === 5 && got.every(n => exp.includes(n)); why = pass ? 'Returned 5 candidates, all of them among the 6 who qualify' : `Expected 5 of ${exp.join(', ')}; got ${got.join(', ') || 'nobody'}`; }\n  else if (q.check === 'none') { pass = got.length === 0 && /No suitable candidate/i.test(answer); why = pass ? 'Said there is no suitable candidate and named nobody' : `Should have said no match; got ${got.join(', ') || answer.slice(0, 80)}`; }\n  else if (q.check === 'fact') { pass = /3\\.5\\s*years/.test(answer) && files.every(f => answer.includes(f)); why = pass ? 'Answered 3.5 years from the newest CV file' : 'Should say 3.5 years and name ' + files.join(', '); }\n  else if (q.check === 'flag') { pass = files.every(f => answer.includes(f)); why = pass ? 'Listed the flagged CV: ' + files.join(', ') : 'Should list the flagged CV ' + files.join(', '); }\n  rows.push({ run_id, question_no: q.no, question: q.question, expected: { check: q.check, people: exp, files, note: q.note }, bot_answer: answer.slice(0, 3000), passed: pass, details: why });\n});\nconst score = rows.filter(r => r.passed).length;\nconst lines = rows.map(r => `${r.passed ? ':white_check_mark:' : ':x:'} Q${r.question_no}: ${r.question}${r.passed ? '' : '\\n      -> ' + r.details}`);\nconst text = `*Bot test finished: ${score}/10 correct*\\n` + lines.join('\\n');\nreturn [{ json: { run_id, score, rows, text } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "id": "cee47892-8cc4-5fa7-a000-96397a521cdf",
+      "name": "Grade Answers"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rc_test_runs' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rows) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "id": "a874be96-90c7-5b81-99ea-97f3886f2f94",
+      "name": "Save Results",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Bot Config').first().json.slack_channel, text: $('Grade Answers').first().json.text }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "id": "9797b6a7-b60d-5f3c-ad59-9297fb2e81f0",
+      "name": "Post Score"
+    },
+    {
+      "parameters": {
+        "content": "## RC-4 Test Runner\nClick **Run Test**. The 10 test questions (with their right answers, from the CV data set's answer key) are sent one by one to the REAL search engine (RC-S). Each answer is graded by plain code, saved in the table rc_test_runs (the portal's test page reads it) and the score is posted in Slack.\n\n**Before the first run**\n1. Node **Bot Config**: replace YOUR-PROJECT-REF.\n2. Node **Ask Search Engine**: pick the workflow *RC-S Search Engine*.\n3. Credentials: **Save Results** = Supabase API, **Post Score** = Slack Bot Token.\n\nHow answers are graded: a list question must return exactly the right people (or 5 of the 6 who qualify), a no-match question must say there is no suitable candidate and name nobody, the Lina Farhat question must answer 3.5 years and name her NEWEST CV file, and the review question must name the flagged scanned CV.",
+        "height": 420,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -300
+      ],
+      "id": "d281b8d3-1896-5a1a-bdf3-50ed6d7c1274",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "Run Test": {
+      "main": [
+        [
+          {
+            "node": "Bot Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Config": {
+      "main": [
+        [
+          {
+            "node": "Test Questions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Questions": {
+      "main": [
+        [
+          {
+            "node": "Ask Search Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Search Engine": {
+      "main": [
+        [
+          {
+            "node": "Grade Answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Grade Answers": {
+      "main": [
+        [
+          {
+            "node": "Save Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Results": {
+      "main": [
+        [
+          {
+            "node": "Post Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

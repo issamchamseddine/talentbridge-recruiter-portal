@@ -1,0 +1,159 @@
+{
+  "name": "RC-S Search Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "id": "bd746f0c-f667-55b8-b4e8-c4462ce4cd5b",
+      "name": "When Called"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hrjekichizuchrirjjur.supabase.co/rest/v1/rpc/rc_search_data",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "id": "404775c1-72b3-57b2-a630-91f1238d64bd",
+      "name": "Load Data",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ===== EDIT ONLY IF A MODEL IS RETIRED =====\nconst GEMINI_MODEL = 'gemini-flash-lite-latest';   // if it is retired, pick another flash model name from your Gemini dropdown\n// ===========================================\nconst data = $('Load Data').first().json || {};\nconst input = $('When Called').first().json || {};\nconst cands = Array.isArray(data.candidates) ? data.candidates : [];\nconst vocab = {}, langs = new Set();\nfor (const c of cands) {\n  for (const s of (c.skills || [])) vocab[s.name] = (vocab[s.name] || 0) + 1;\n  for (const l of (c.languages || [])) langs.add(l.language);\n}\nconst vocabText = Object.entries(vocab).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} (${k})`).join('; ');\nconst use_given = !!(input.requirements && typeof input.requirements === 'object');\nconst question = String(input.question || '').trim();\n\nconst prompt =\n`You convert a recruiter's question about candidates into a JSON search request. Return JSON only.\n\nThe database contains these skill names (number of candidates who have each):\n${vocabText}\n\nSpoken languages in the database: ${[...langs].join(', ')}\n\nRules:\n- intent: \"search\" (find candidates that match requirements), \"person\" (asks about ONE named candidate), \"review\" (asks about CVs that are unreadable, flagged, scanned or need manual review), or \"other\" (anything else).\n- For \"person\": put the full name in person_name, and the skill asked about in person_skill (use a name from the skill list if one matches).\n- For \"search\", split the question into requirements:\n  * musts = things the candidate must have. Each must is ONE requirement with: label (short plain English), skills (array of acceptable skill names, ANY one satisfies it), min_years (number, 0 when no minimum is given).\n  * Use skill names exactly as written in the list. If several listed skills mean the same thing, include all of them (for example \"executive support\" can be satisfied by \"Executive support\" and \"Calendar & inbox management\"; \"dental or medical practice\" is one must with both \"Dental practice accounting\" and \"Medical practice accounting\").\n  * If the requested skill is NOT in the list, still create the requirement using the skill exactly as the recruiter wrote it, as the only entry in skills. Never replace it with a different skill.\n  * \"A and B\" = two separate musts. \"A or B\" = one must with both names in skills.\n  * Do not turn a job title (developer, assistant, agent, specialist) into a requirement.\n  * nice = optional \"nice to have\" items, same format as musts. Empty when the question has none.\n  * languages = spoken languages that are required, each {language, min_level} where min_level is one of basic, intermediate, fluent, native. \"speaks X\" means fluent.\n  * exclude_languages = languages the candidate must NOT speak (for example \"who do not speak Arabic\").\n- \"3+ years\", \"at least 3 years\", \"3 or more years\" all mean min_years 3.\n- limit: how many candidates the recruiter asks for (\"top 3\" means 3). Use 0 when no number is asked.\n- Use empty arrays and empty strings for anything that does not apply.\n\nExamples (different skills from the real question, for format only):\nQ: \"Who has 2+ years of Shopify and speaks Portuguese?\"\nA: {\"intent\":\"search\",\"musts\":[{\"label\":\"Shopify\",\"skills\":[\"Shopify\"],\"min_years\":2}],\"nice\":[],\"languages\":[{\"language\":\"Portuguese\",\"min_level\":\"fluent\"}],\"exclude_languages\":[],\"person_name\":\"\",\"person_skill\":\"\"}\nQ: \"Find someone with at least 3 years of Node.js and PostgreSQL\"\nA: {\"intent\":\"search\",\"musts\":[{\"label\":\"Node.js\",\"skills\":[\"Node.js\"],\"min_years\":3},{\"label\":\"PostgreSQL\",\"skills\":[\"PostgreSQL\"],\"min_years\":3}],\"nice\":[],\"languages\":[],\"exclude_languages\":[],\"person_name\":\"\",\"person_skill\":\"\"}\nQ: \"List candidates with Excel who do not speak Hindi\"\nA: {\"intent\":\"search\",\"musts\":[{\"label\":\"Excel\",\"skills\":[\"Excel\"],\"min_years\":0}],\"nice\":[],\"languages\":[],\"exclude_languages\":[\"Hindi\"],\"person_name\":\"\",\"person_skill\":\"\"}\nQ: \"Assistants with HubSpot or Notion, Spanish is a plus\"\nA: {\"intent\":\"search\",\"musts\":[{\"label\":\"HubSpot or Notion\",\"skills\":[\"HubSpot CRM\",\"Notion\"],\"min_years\":0}],\"nice\":[],\"languages\":[],\"exclude_languages\":[],\"person_name\":\"\",\"person_skill\":\"\"}\nQ: \"How many years of Zendesk does Jerome Villanueva have?\"\nA: {\"intent\":\"person\",\"musts\":[],\"nice\":[],\"languages\":[],\"exclude_languages\":[],\"person_name\":\"Jerome Villanueva\",\"person_skill\":\"Zendesk\"}\nQ: \"Which CVs failed to load?\"\nA: {\"intent\":\"review\",\"musts\":[],\"nice\":[],\"languages\":[],\"exclude_languages\":[],\"person_name\":\"\",\"person_skill\":\"\"}\nQ: \"Anyone with 4+ years of Kotlin?\"\nA: {\"intent\":\"search\",\"musts\":[{\"label\":\"Kotlin\",\"skills\":[\"Kotlin\"],\"min_years\":4}],\"nice\":[],\"languages\":[],\"exclude_languages\":[],\"person_name\":\"\",\"person_skill\":\"\"}\n\nNow convert this question. Keep EVERY condition in it (every number of years, every language).\nQuestion: ${question}`;\n\nconst skillArr = { type: 'ARRAY', items: { type: 'OBJECT', properties: { label: { type: 'STRING' }, skills: { type: 'ARRAY', items: { type: 'STRING' } }, min_years: { type: 'NUMBER' } } } };\nconst schema = { type: 'OBJECT', properties: {\n  intent: { type: 'STRING' }, person_name: { type: 'STRING' }, person_skill: { type: 'STRING' },\n  musts: skillArr, nice: skillArr,\n  languages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { language: { type: 'STRING' }, min_level: { type: 'STRING' } } } },\n  exclude_languages: { type: 'ARRAY', items: { type: 'STRING' } }, limit: { type: 'NUMBER' } } };\n\nconst body = (use_given || !question)\n  ? { contents: [{ parts: [{ text: 'Return an empty JSON object.' }] }], generationConfig: { responseMimeType: 'application/json' } }\n  : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json', responseSchema: schema } };\nreturn [{ json: { use_given, question, model: GEMINI_MODEL, request: body } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "id": "ff5862b4-9ac4-5a8b-910a-a6e4ad3ee051",
+      "name": "Build Parse Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + $json.model + ':generateContent' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ],
+      "id": "6e6dffac-edb1-5980-9bdc-3d53c5363f88",
+      "name": "Gemini Parse",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const data = $('Load Data').first().json || {};\nconst input = $('When Called').first().json || {};\nconst info = $('Build Parse Request').first().json;\nconst cands = Array.isArray(data.candidates) ? data.candidates : [];\nconst files = Array.isArray(data.files) ? data.files : [];\nlet aiDown = false;\nconst FOOT = '\\n_The AI service is unavailable right now, so this answer used simple keyword matching and may ignore parts of your question._';\nconst done = (o) => [{ json: Object.assign({ ok: true, question: info.question || '', results: [], total_matches: 0, requirements: null }, o, (aiDown && o.ok !== false && o.answer_text) ? { answer_text: o.answer_text + FOOT } : {}) }];\nif (!cands.length) return done({ ok: false, intent: 'error', answer_text: 'The candidate database is empty or could not be read.' });\n\n// ---------- 1. the parsed question (from Gemini, or given directly by the job-description flow)\nlet req;\nif (info.use_given) req = input.requirements;\nelse if (!info.question) return done({ ok: false, intent: 'error', answer_text: 'Please type a question, for example: \"Who has 3+ years of GoHighLevel and speaks Arabic?\"' });\nelse {\n  try { req = JSON.parse($input.first().json.candidates[0].content.parts[0].text); }\n  catch (e) {\n    // The AI is busy, out of quota or returned garbage: answer with plain keyword matching instead of giving up.\n    aiDown = true;\n    const qn = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');\n    const q0 = qn(info.question);\n    req = { intent: 'search', musts: [], nice: [], languages: [], exclude_languages: [] };\n    const vocab = new Set();\n    for (const c of cands) for (const sk of (Array.isArray(c.skills) ? c.skills : [])) vocab.add(sk.name);\n    const GROUPS = [['Executive support', 'Executive assistance', 'Calendar & inbox management'], ['GoHighLevel', 'HighLevel', 'Go High Level', 'GHL'], ['QuickBooks Online', 'QuickBooks', 'QBO'],\n      ['Node.js', 'NodeJS', 'Node'], ['React', 'React.js', 'ReactJS'], ['Customer support', 'Customer service']];\n    const found = [];\n    for (const g of GROUPS) if (g.some(m => qn(m).length >= 3 && q0.includes(qn(m)))) found.push({ label: g[0], skills: g });\n    for (const name of vocab) { const n = qn(name); if (n.length >= 4 && q0.includes(n) && !found.some(f => f.skills.map(qn).includes(n))) found.push({ label: name, skills: [name] }); }\n    if (/unreadable|need(s)?\\s+(attention|review)|flagged|failed to (load|read)|could ?n.?t be read/i.test(info.question)) req.intent = 'review';\n    else {\n      const person = cands.find(c => c.full_name && q0.includes(qn(c.full_name)));\n      if (person) { req.intent = 'person'; req.person_name = person.full_name; req.person_skill = found[0] ? found[0].label : ''; }\n      else req.musts = found.map(f => ({ label: f.label, skills: f.skills, min_years: 0 }));\n    }\n  }\n}\nreq = req || {};\nconst intent = info.use_given ? 'search' : (req.intent || 'search');\nconst arr = (x) => Array.isArray(x) ? x : [];\nconst musts = arr(req.musts).map(m => ({ label: m.label || (arr(m.skills)[0] || ''), skills: arr(m.skills).length ? arr(m.skills) : [m.label || ''], min_years: Number(m.min_years) || 0 })).filter(m => m.skills[0]);\nconst nice = arr(req.nice).map(m => ({ label: m.label || (arr(m.skills)[0] || ''), skills: arr(m.skills).length ? arr(m.skills) : [m.label || ''], min_years: Number(m.min_years) || 0 })).filter(m => m.skills[0]);\nconst langReqs = arr(req.languages).filter(l => l.language).map(l => ({ language: l.language, min_level: ['basic', 'intermediate', 'fluent', 'native'].includes(l.min_level) ? l.min_level : 'fluent' }));\nconst excl = arr(req.exclude_languages).filter(Boolean);\nlet limit = Math.round(Number(req.limit) || 0);\n\n// Safety net: the AI sometimes drops a language or a \"N+ years\" from the question. Re-read the question with plain rules.\nconst escRe = (x) => String(x).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst nrm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');\nconst qText = String(info.question || '');\nif (!info.use_given && intent === 'search' && qText) {\n  const known = new Set();\n  for (const c of cands) for (const l of arr(c.languages)) if (l.language) known.add(l.language);\n  const have = new Set([...langReqs.map(l => nrm(l.language)), ...excl.map(nrm)]);\n  for (const L of known) {\n    if (have.has(nrm(L)) || !new RegExp('(^|[^A-Za-z])' + escRe(L) + '([^A-Za-z]|$)', 'i').test(qText)) continue;\n    const negated = new RegExp(\"\\\\b(not|no|never|don'?t|doesn'?t|without|non|neither|nor)\\\\b[\\\\s-]+(?:[\\\\w'+-]+\\\\s+){0,3}?\" + escRe(L), 'i').test(qText);\n    if (negated) excl.push(L);\n    else langReqs.push({ language: L, min_level: new RegExp('native\\\\s+(?:\\\\w+\\\\s+)?' + escRe(L) + '|' + escRe(L) + '\\\\s+native', 'i').test(qText) ? 'native' : 'fluent' });\n  }\n  const nums = [...new Set([...qText.matchAll(/(\\d+(?:\\.\\d+)?)\\s*\\+?\\s*(?:years?|yrs?)\\b/gi)].map(m => Number(m[1])))];\n  if (nums.length === 1 && musts.length && musts.every(m => m.min_years === 0)) musts.forEach(m => { m.min_years = nums[0]; });\n  const lm = qText.match(/\\b(?:top|best|first)\\s+(\\d{1,2})\\b/i) || qText.match(/\\b(\\d{1,2})\\s+(?:top|best)\\b/i);\n  if (lm) limit = Number(lm[1]);\n}\nlimit = (limit >= 1 && limit <= 10) ? limit : 5;\nconst locs = [];\nif (!info.use_given && qText) {\n  const places = new Set();\n  for (const c of cands) { if (c.country) places.add(c.country); if (c.city) places.add(c.city); }\n  for (const p of places) if (new RegExp('(^|[^A-Za-z])' + escRe(p) + '([^A-Za-z]|$)', 'i').test(qText)) locs.push(p);\n}\n// A place named in the question that no CV lists (for example \"in Japan\") must not be silently ignored.\nlet unknownPlace = '';\nif (!info.use_given && qText && !locs.length) {\n  const pm = qText.match(/\\b(?:based in|located in|living in|lives in|live in|residing in|from)\\s+([A-Z][A-Za-z]+(?:\\s[A-Z][A-Za-z]+)?)/) || qText.match(/\\bin\\s+([A-Z][a-z]+(?:\\s[A-Z][a-z]+)?)\\s*[?.!]*\\s*$/);\n  if (pm) {\n    const tok = nrm(pm[1]);\n    const names = new Set();\n    for (const c of cands) { for (const l of arr(c.languages)) names.add(nrm(l.language)); for (const sk of arr(c.skills)) names.add(nrm(sk.name)); }\n    const asked = [...musts, ...nice].flatMap(m => [m.label, ...m.skills]).map(nrm);\n    const known = !tok || asked.includes(tok) || names.has(tok) || [...names].some(n => n.startsWith(tok) && tok.length >= 4);\n    if (!known) unknownPlace = pm[1];\n  }\n}\nconst inPlace = (c) => !locs.length || locs.some(p => nrm(c.country) === nrm(p) || nrm(c.city) === nrm(p));\nconst normalized = { intent, limit, locations: locs, musts, nice, languages: langReqs, exclude_languages: excl, person_name: req.person_name || '', person_skill: req.person_skill || '' };\n\n// ---------- 2. helpers\nconst norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');\nconst RANK = { basic: 1, intermediate: 2, fluent: 3, native: 4 };\nconst NAME = ['', 'basic', 'intermediate', 'fluent', 'native'];\nconst esc = (s) => String(s).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst yrs = (n) => String(Math.round(n * 10) / 10);\n// Skills that mean the same thing. A requested skill also matches every other name in its group.\nconst SYN = [\n  ['Executive support', 'Executive assistance', 'Executive assistant', 'Calendar & inbox management', 'Calendar management', 'Inbox management'],\n  ['GoHighLevel', 'HighLevel', 'Go High Level', 'GHL'],\n  ['QuickBooks Online', 'QuickBooks', 'QBO'],\n  ['Node.js', 'NodeJS', 'Node'],\n  ['React', 'React.js', 'ReactJS'],\n  ['Customer support', 'Customer service', 'Customer care']\n].map(g => g.map(norm));\nfunction expand(aliases) {\n  const out = new Set(aliases.map(norm).filter(Boolean));\n  for (const a of [...out]) for (const g of SYN) if (g.includes(a)) g.forEach(x => out.add(x));\n  return [...out];\n}\nfunction skillHit(c, aliases) {\n  const al = expand(aliases);\n  let best = null;\n  for (const s of arr(c.skills)) {\n    const n = norm(s.name);\n    if (al.some(a => a === n || (a.length >= 5 && n.includes(a)) || (n.length >= 5 && a.includes(n)))) {\n      if (!best || (Number(s.years) || 0) > (Number(best.years) || 0)) best = s;\n    }\n  }\n  return best;\n}\nfunction mentioned(c, aliases) {     // whole-word mention in the CV text (only used when no minimum years is asked)\n  const t = String(c.cv_text || '');\n  return aliases.some(a => a.trim().length >= 2 && new RegExp('(^|[^A-Za-z0-9])' + esc(a.trim()) + '([^A-Za-z0-9]|$)', 'i').test(t));\n}\nfunction evalSkill(c, m) {\n  const s = skillHit(c, m.skills);\n  if (s) { const y = Number(s.years) || 0; return { ok: y >= m.min_years, years: y, name: s.name, mention: false }; }\n  if (m.min_years === 0 && mentioned(c, m.skills)) return { ok: true, years: null, name: m.skills[0], mention: true };\n  return { ok: false, years: 0, name: m.skills[0], mention: false };\n}\nfunction langRank(c, lang) {\n  let r = 0;\n  for (const l of arr(c.languages)) if (norm(l.language) === norm(lang)) r = Math.max(r, RANK[String(l.level).toLowerCase()] || 0);\n  return r;\n}\n// CVs are stored in the public Supabase Storage bucket \"cvs\" (file name = CV file name)\nconst CV_BASE = 'https://hrjekichizuchrirjjur.supabase.co/storage/v1/object/public/cvs/';\nconst cvUrl = (f) => CV_BASE + encodeURIComponent(f).replace(/\\(/g, '%28').replace(/\\)/g, '%29');\nconst fileTag = (c) => '`' + c.source_file + '`' + (c.read_method === 'ocr' ? (c.needs_review ? '  :mag: scanned CV read by OCR - please check' : '  :white_check_mark: scanned CV, checked by a recruiter') : '') + '  <' + cvUrl(c.source_file) + '|open CV>';\nconst criteria = () => [\n  ...musts.map(m => m.label + (m.min_years ? ` ${m.min_years}+ yrs` : '')),\n  ...langReqs.map(l => `${l.language} (${l.min_level} or better)`),\n  ...excl.map(l => `does not speak ${l}`),\n  ...locs.map(p => `based in ${p}`)].join(' \u00b7 ');\n\n// ---------- 3. one named candidate\nif (intent === 'person') {\n  const q = norm(req.person_name);\n  const hits = q ? cands.filter(c => { const n = norm(c.full_name); return n === q || (q.length >= 4 && (n.includes(q) || q.includes(n))); }) : [];\n  if (hits.length === 0) return done({ intent, requirements: normalized, answer_text: `I could not find a candidate named *${req.person_name || '(no name given)'}* in the database.` });\n  if (hits.length > 1) return done({ intent, requirements: normalized, answer_text: 'More than one candidate matches that name:\\n' + hits.map(c => '   - ' + c.full_name + ' (' + fileTag(c) + ')').join('\\n') });\n  const c = hits[0];\n  if (req.person_skill) {\n    const s = skillHit(c, [req.person_skill]);\n    const txt = s ? `*${c.full_name}* has *${yrs(Number(s.years) || 0)} years* of ${s.name}.` : `*${c.full_name}*'s CV does not list ${req.person_skill}.`;\n    return done({ intent, requirements: normalized, results: [{ rank: 1, candidate_id: c.id, full_name: c.full_name, cv_file: c.source_file }],\n      answer_text: txt + `\\n   ${yrs(Number(c.years_total) || 0)} yrs total experience \u00b7 CV: ${fileTag(c)}` });\n  }\n  const top = arr(c.skills).slice(0, 6).map(s => `${s.name} ${yrs(Number(s.years) || 0)} yrs`).join(', ');\n  return done({ intent, requirements: normalized, results: [{ rank: 1, candidate_id: c.id, full_name: c.full_name, cv_file: c.source_file }],\n    answer_text: `*${c.full_name}* - ${c.current_title || ''}, ${c.city || ''} ${c.country || ''}\\n   ${yrs(Number(c.years_total) || 0)} yrs total \u00b7 ${top}\\n   CV: ${fileTag(c)}` });\n}\n\n// ---------- 4. CVs that need attention\nif (intent === 'review') {\n  const lines = files.map(f => `   - \\`${f.file_name}\\`  <${cvUrl(f.file_name)}|open CV> - ${f.status === 'unreadable' ? ':warning: could not be read: ' + (f.note || '') : ':mag: ' + (f.note || 'read by OCR, needs a human check')}`);\n  return done({ intent, requirements: normalized, answer_text: lines.length\n    ? `*${lines.length} CV file(s) need attention:*\\n` + lines.join('\\n')\n    : ':white_check_mark: No CVs are flagged. Every file was read normally.' });\n}\n\nif (unknownPlace && (intent === 'search' || intent === 'list' || intent === 'other')) return done({ intent, requirements: normalized, total_matches: 0, answer_text:\n  `:no_entry_sign: *No candidate found based in ${unknownPlace}.* No CV in the database lists that location, so I will not suggest anyone.` });\n\n// ---------- 4b. list or count candidates (no skill requirement)\nconst noReq = !musts.length && !langReqs.length && !excl.length;\nif (intent === 'list' || ((intent === 'search' || intent === 'other') && noReq && !/scor|rank/i.test(qText) && (locs.length || /\\b(list|all|every|everyone|everybody|total|available|database|how many)\\b/i.test(qText)))) {\n  const pool = cands.filter(inPlace);\n  if (!pool.length) return done({ intent: 'list', requirements: normalized, total_matches: 0, answer_text: ':no_entry_sign: *No candidate found*' + (locs.length ? ' based in ' + locs.join(' / ') : '') + '. I will not suggest anyone who does not match.' });\n  const groups = {};\n  for (const c of pool) (groups[c.current_title || 'Other'] = groups[c.current_title || 'Other'] || []).push(c);\n  const flagged = pool.filter(c => c.needs_review).length;\n  const lines = Object.entries(groups).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))\n    .map(([t, arr2]) => `\u2022 *${t}* (${arr2.length}): ` + arr2.map(c => c.full_name).sort().join(', '));\n  return done({ intent: 'list', requirements: normalized, total_matches: pool.length,\n    answer_text: `*${pool.length} candidate${pool.length === 1 ? '' : 's'}${locs.length ? ' based in ' + locs.join(' / ') : ' in the database'}*` + (flagged ? ` (${flagged} CV${flagged === 1 ? '' : 's'} flagged for review)` : '') + '\\n' + lines.join('\\n') + '\\n_Ask for a skill, years or a language to get a ranked shortlist with scores._' });\n}\n\n// ---------- 5. other\nif (intent !== 'search' && /scor|rank/i.test(qText)) return done({ intent: 'other', requirements: normalized, answer_text:\n  'A score only exists for a specific search or role, because it measures how well a candidate fits those requirements (60 for meeting every must-have, plus points for experience beyond the minimum, total seniority and nice-to-haves). Ask for a profile, for example \"Who has 3+ years of GoHighLevel and speaks Arabic?\", and every candidate shown gets a score out of 100.' });\nif (intent !== 'search') return done({ intent: 'other', requirements: normalized, answer_text:\n  'I can search the candidate database, look up one named candidate, or list CVs that need review. Try: \"Who has 3+ years of GoHighLevel and speaks Arabic?\"' });\nif (!musts.length && !langReqs.length) return done({ intent, requirements: normalized, answer_text:\n  'I could not find a requirement in that question. Please name a skill or a language, for example: \"Bookkeepers with 3+ years of QuickBooks Online\".' });\n\n// ---------- 6. search: must-haves are strict, score = 60 + experience (max 25) + nice-to-haves (max 15)\nconst scored = [];\nfor (const c of cands) {\n  if (!inPlace(c)) continue;\n  const ev = musts.map(m => evalSkill(c, m));\n  if (!ev.every(e => e.ok)) continue;\n  if (!langReqs.every(l => langRank(c, l.language) >= RANK[l.min_level])) continue;\n  if (excl.some(l => langRank(c, l) >= 3)) continue;\n  const yt = Math.min(1, (Number(c.years_total) || 0) / 10);\n  const expFrac = ev.length ? ev.reduce((a, e, i) => {\n    const mi = musts[i].min_years; const have = e.years || 0;\n    return a + Math.min(1, Math.max(0, have - mi) / Math.max(mi, 2));\n  }, 0) / ev.length : yt;\n  const nv = nice.map(m => evalSkill(c, m));\n  const nbonus = nice.length ? nv.filter(e => e.ok).length / nice.length * 10 : 0;\n  const score = Math.round(Math.min(100, 60 + expFrac * 20 + yt * 10 + nbonus));\n  const meets = [\n    ...ev.map((e, i) => e.mention ? `${e.name} (mentioned in CV)` : `${e.name} ${yrs(e.years)} yrs` + (musts[i].min_years ? ` (needs ${musts[i].min_years}+)` : '')),\n    ...langReqs.map(l => `${l.language} ${NAME[langRank(c, l.language)]}`),\n    ...excl.map(l => `no ${l}`)];\n  const extra = nv.filter(e => e.ok).map(e => e.mention ? `${e.name} (mentioned)` : `${e.name} ${yrs(e.years)} yrs`);\n  const place = [c.city, c.country].filter(Boolean).join(', ');\n  const line2 = [`${yrs(Number(c.years_total) || 0)} yrs total experience`, c.current_title, place].filter(Boolean).join(' \u00b7 ') + (extra.length ? ` \u00b7 Also: ${extra.join(', ')}` : '');\n  scored.push({ c, score, sortKey: ev.reduce((a, e) => a + (e.years || 0), 0), meets, line2 });\n}\nscored.sort((a, b) => b.score - a.score || b.sortKey - a.sortKey || (Number(b.c.years_total) || 0) - (Number(a.c.years_total) || 0) || a.c.full_name.localeCompare(b.c.full_name));\nconst total = scored.length, top = scored.slice(0, limit);\nif (!total) return done({ intent, requirements: normalized, total_matches: 0, answer_text:\n  `:no_entry_sign: *No suitable candidate found.*\\nNo CV in the database meets every requirement: ${criteria()}.\\nI will not suggest anyone who does not meet them.` });\nconst head = `*Looking for:* ${criteria()}\\n*${total} candidate${total === 1 ? '' : 's'} meet${total === 1 ? 's' : ''} every requirement.*` + (total > limit ? ` Showing the top ${limit}.` : '');\nconst body = top.map((r, i) => `*${i + 1}. ${r.c.full_name}* - *${r.score}/100*\\n   ${r.meets.join(' \u00b7 ')}\\n   ${r.line2}\\n   CV: ${fileTag(r.c)}`).join('\\n\\n');\nreturn done({ intent, requirements: normalized, total_matches: total, answer_text: head + '\\n\\n' + body,\n  results: top.map((r, i) => ({ rank: i + 1, candidate_id: r.c.id, full_name: r.c.full_name, score: r.score, reason: r.meets.join(' \u00b7 ') + ' | ' + r.line2, cv_file: r.c.source_file })) });\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ],
+      "id": "c65f8584-d3e2-5bbe-bea0-5440fedb9bfe",
+      "name": "Score and Answer"
+    },
+    {
+      "parameters": {
+        "content": "## RC-S Search Engine\nCalled by other workflows (Slack bot, test runner). Input: `question` (plain English) or `requirements` (from a job description).\n\n**Before the first run**\n1. Node **Load Data**: replace YOUR-PROJECT-REF in the URL with your Supabase project reference.\n2. Credentials: **Load Data** = Supabase API, **Gemini Parse** = Google Gemini(PaLM) API.\n\n**How it works**\nLoad all candidates in one call -> Gemini turns the question into structured requirements using the real skill names in the database -> plain code applies the must-haves, scores 0-100 and writes the reason from the stored facts. Gemini never chooses or describes candidates, so it cannot invent one.\n\n**Score** = 60 (meets every must-have) + up to 25 (experience above the minimum) + up to 15 (nice-to-haves).",
+        "height": 420,
+        "width": 520
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -200
+      ],
+      "id": "54271378-645b-5ef0-802b-40ebb579280f",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Load Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Data": {
+      "main": [
+        [
+          {
+            "node": "Build Parse Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Parse Request": {
+      "main": [
+        [
+          {
+            "node": "Gemini Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Parse": {
+      "main": [
+        [
+          {
+            "node": "Score and Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

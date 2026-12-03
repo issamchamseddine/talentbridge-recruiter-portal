@@ -1,0 +1,916 @@
+{
+  "name": "RC-3 Outreach",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "id": "f7a1fda9-3f56-5b82-a658-7d570dd66c99",
+      "name": "Every 2 Minutes"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ],
+      "id": "4ea6c8f8-3c1a-5eb2-943a-49be11f52781",
+      "name": "Run Now"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4aa69641-d2ed-5b4e-9155-e3c7db3b1171",
+              "name": "supabase_url",
+              "value": "https://hrjekichizuchrirjjur.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "09424365-dce7-5bcc-a64d-8a9458b46599",
+              "name": "test_email",
+              "value": "YOUR-GMAIL-ADDRESS@gmail.com",
+              "type": "string"
+            },
+            {
+              "id": "d4c64139-1bb6-5e96-835c-c76301079726",
+              "name": "step_delays_minutes",
+              "value": "0,3,6",
+              "type": "string"
+            },
+            {
+              "id": "0e5e866a-c633-5736-864a-08d6941a2e59",
+              "name": "slack_channel",
+              "value": "C0CJQEYQ1AT",
+              "type": "string"
+            },
+            {
+              "id": "af831923-992b-541e-8488-6aa3dc70dcf1",
+              "name": "sender_name",
+              "value": "Layla Haddad",
+              "type": "string"
+            },
+            {
+              "id": "6e471bf3-4a7c-5826-a408-533b8bf5dfb7",
+              "name": "agency_name",
+              "value": "TalentBridge Remote",
+              "type": "string"
+            },
+            {
+              "id": "a194e94a-c8c0-5046-ae30-6ef86660efcf",
+              "name": "ghl_webhook_contacted",
+              "value": "PASTE-CONTACTED-WEBHOOK-URL",
+              "type": "string"
+            },
+            {
+              "id": "186d2861-1323-5eb4-adb7-905bb06f5193",
+              "name": "ghl_webhook_replied",
+              "value": "PASTE-REPLIED-WEBHOOK-URL",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ],
+      "id": "745e65c3-dd14-5fca-8887-f6a634207a14",
+      "name": "Bot Config"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_outreach_prepare' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_delays: $json.step_delays_minutes.split(',').map(s => Number(s.trim())) }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "id": "90ec677e-94ac-5a38-8019-e8637e73aa2d",
+      "name": "Prepare Outreach",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One item per candidate in outreach. No candidates -> nothing happens.\nconst rows = ($json && Array.isArray($json.rows)) ? $json.rows : [];\nreturn rows.map(r => ({ json: r }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "id": "13ac443d-37b4-5cf1-8d61-5138219fd5c7",
+      "name": "State Items"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5ff7ec70-d2d6-5481-9dc2-ffb8db1bab06",
+              "leftValue": "={{ !!$json.thread_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        300
+      ],
+      "id": "c0490d46-eb48-5ba8-b743-2e5a7767f2b4",
+      "name": "Has Thread?"
+    },
+    {
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{ $json.thread_id }}",
+        "simple": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        160
+      ],
+      "id": "89419f7e-66ed-5183-bfa0-895f42cbe642",
+      "name": "Get Thread"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Decides what the new messages in a candidate's thread mean. Only a real person's answer counts as a reply.\nconst si = $('State Items').item.json;\nconst sent = new Set(Array.isArray(si.sent_message_ids) ? si.sent_message_ids : []);\nconst msgs = Array.isArray($json.messages) ? $json.messages : [];\nconst text = (m) => (String(m.From || '') + ' ' + String(m.Subject || '') + ' ' + String(m.snippet || '')).toLowerCase();\nconst isBounce = (m) => /mailer-daemon|postmaster/.test(String(m.From || '').toLowerCase()) ||\n  /delivery status notification|undeliverable|delivery has failed|couldn.?t be delivered|wasn.?t delivered|address not found|message not delivered/.test(text(m));\nconst isAuto = (m) => /automatic reply|auto-?reply|autoreply|out of office|out-of-office/.test(text(m));\nconst others = msgs.filter(m => !sent.has(m.id));\nreturn { json: { replied: others.some(m => !isBounce(m) && !isAuto(m)), bounced: others.some(isBounce), new_messages: others.length } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        160
+      ],
+      "id": "e989dda4-3ace-56b7-a00c-9c308561a510",
+      "name": "Classify Thread"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "143c7867-ea3e-55d7-9f66-36c8bf3fc844",
+              "leftValue": "={{ $json.replied }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        160
+      ],
+      "id": "ee41bbbf-159f-5d8f-bc00-38922ed3d705",
+      "name": "Replied?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b2f12eb1-3e28-5990-b2ce-35a3795b5f0c",
+              "leftValue": "={{ $json.bounced }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1780,
+        260
+      ],
+      "id": "22cb8f32-6424-55c7-b5f3-ce1d4cf89ad0",
+      "name": "Bounced?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_mark_bounced' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_shortlist_id: $('State Items').item.json.shortlist_id }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        260
+      ],
+      "id": "80d437aa-282f-5f6e-b6d3-7a4daaaa4720",
+      "name": "Mark Bounced",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0234cbb0-752e-52de-8a55-22285ecfa2eb",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        260
+      ],
+      "id": "0d105584-1352-514a-a46e-39ce0a47f5a2",
+      "name": "Bounce New?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Bot Config').first().json.slack_channel, text: ':warning: The email to *' + $('State Items').item.json.full_name + '* could not be delivered (the address was rejected). The sequence is stopped and nothing else will be sent. If test mode is on, check test_email in the RC-3 Bot Config; otherwise the address on the candidate CV is wrong.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        260
+      ],
+      "id": "6364a8b8-6383-5a84-a8e7-9f99996a135b",
+      "name": "Post Bounce Notice"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_mark_replied' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_shortlist_id: $('State Items').item.json.shortlist_id }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        40
+      ],
+      "id": "20358b10-55d8-5cf7-a907-05dc4d1d6f81",
+      "name": "Mark Replied",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Bot Config').first().json.slack_channel, text: ':speech_balloon: *' + $('State Items').item.json.full_name + '* replied to the outreach email. The sequence is stopped, no more follow-ups will be sent, and the candidate is now in the Replied stage.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        60
+      ],
+      "id": "8adc00b2-366d-5b34-959b-872db83681e9",
+      "name": "Post Reply Notice"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b89bf7ee-230e-50cb-a80a-5eaf753eeadf",
+              "leftValue": "={{ $('State Items').item.json.due === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        380
+      ],
+      "id": "15102605-3afb-537e-9be6-fb74132d01f7",
+      "name": "Due Now?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Writes the email for the candidate's next step (3-step sequence, all text is fixed, nothing is invented by AI).\nconst cfg = $('Bot Config').first().json;\nconst c = $('State Items').item.json;\nconst first = String(c.full_name).split(' ')[0];\nconst step = Number(c.next_step);\nif (String(cfg.test_email || '').startsWith('YOUR-')) throw new Error('Open the node Bot Config and replace YOUR-GMAIL-ADDRESS@gmail.com with your own Gmail address (test mode), or empty the field for real sending.');\nconst test = !!(cfg.test_email && String(cfg.test_email).trim());\nconst to = test ? String(cfg.test_email).trim() : c.email;\nconst sender = cfg.sender_name, agency = cfg.agency_name;\nconst company = c.client_company ? ` (${c.client_company})` : '';\nlet subject = '', body = '';\nif (step === 1) {\n  subject = `Remote ${c.title} opportunity with a US client`;\n  body = `Hi ${first},\\n\\nI'm ${sender} from ${agency}. We are hiring a ${c.title} for a US client${company}. The role is fully remote, and your CV (${c.cv_file}) came up as a strong match.\\n\\nWould you be open to a short call this week? Just reply to this email with a time that suits you and I will send the details.\\n\\nBest regards,\\n${sender}\\n${agency}`;\n} else if (step === 2) {\n  subject = `Re: Remote ${c.title} opportunity with a US client`;\n  body = `Hi ${first},\\n\\nI wanted to follow up on my earlier message about the ${c.title} role. The client is moving quickly, so I would love to hear whether you are interested.\\n\\nA one-line reply is enough, and I will take care of the rest.\\n\\nBest regards,\\n${sender}\\n${agency}`;\n} else {\n  subject = `Re: Remote ${c.title} opportunity with a US client`;\n  body = `Hi ${first},\\n\\nThis is my last note about the ${c.title} role. If the timing is not right, no problem at all, and I will keep your CV on file for future openings. If you are interested, just reply and we will set up a call.\\n\\nBest regards,\\n${sender}\\n${agency}`;\n}\nif (test) body = `[TEST MODE - this email is addressed to ${c.full_name} <${c.email}> but delivered to you]\\n\\n` + body;\nreturn { json: { mode: step === 1 ? 'send' : 'reply', to, subject, body, step, outreach_id: c.next_outreach_id, shortlist_id: c.shortlist_id, full_name: c.full_name, candidate_email: c.email, phone: c.phone || '', role: c.title, first_message_id: c.first_message_id, test } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        380
+      ],
+      "id": "3e6c03d7-c7a1-5999-b6f9-2dc5a937961b",
+      "name": "Build Email"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b4730df-5984-569e-8966-8d8ef49a97e9",
+              "leftValue": "={{ $json.mode === 'send' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        380
+      ],
+      "id": "d93346e6-c0c8-5955-90ed-48f6a4b457ad",
+      "name": "First Email?"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2220,
+        300
+      ],
+      "id": "932ca7b4-5236-5ade-9f47-e460ca5e9dec",
+      "name": "Send First Email"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "reply",
+        "messageId": "={{ $json.first_message_id }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "replyToRecipientsOnly": true
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2220,
+        480
+      ],
+      "id": "42997d6b-71f2-5f23-970d-86c6d471f08a",
+      "name": "Send Follow-up"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_outreach_mark_sent' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_outreach_id: $('Build Email').item.json.outreach_id, p_thread: $json.threadId || null, p_message: $json.id || null, p_to: $('Build Email').item.json.to, p_subject: $('Build Email').item.json.subject, p_body: $('Build Email').item.json.body }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        380
+      ],
+      "id": "37fbbd15-3944-5e9d-9f1e-af9a2a29f107",
+      "name": "Mark Sent",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Bot Config').first().json.slack_channel, text: ':email: Outreach email ' + $('Build Email').item.json.step + ' of 3 sent to *' + $('Build Email').item.json.full_name + '*' + ($('Build Email').item.json.test ? ' (test mode: delivered to your own inbox, not to ' + $('Build Email').item.json.candidate_email + ')' : '') + '. The sequence stops automatically if they reply.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        380
+      ],
+      "id": "dd9abd9c-eed1-54e6-a4da-7d44cc17f24d",
+      "name": "Post Sent Notice"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2c67780f-c3e9-5247-b056-c1f1befc4c60",
+              "leftValue": "={{ $('Build Email').item.json.step === 1 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2660,
+        560
+      ],
+      "id": "ad338852-4c88-574c-9a36-182ebaed4fae",
+      "name": "First Email Sent?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.ghl_webhook_contacted }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ first_name: $('Build Email').item.json.full_name.split(' ')[0], last_name: $('Build Email').item.json.full_name.split(' ').slice(1).join(' '), full_name: $('Build Email').item.json.full_name, email: $('Build Email').item.json.candidate_email, phone: $('Build Email').item.json.phone, role: $('Build Email').item.json.role, opportunity_name: $('Build Email').item.json.full_name + ' - ' + $('Build Email').item.json.role, stage: 'Contacted', source: 'TalentBridge copilot' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        560
+      ],
+      "id": "41dfdda9-c981-5973-b97e-c92bdc451d51",
+      "name": "Send Contacted to GHL",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.ghl_webhook_replied }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ first_name: $('State Items').item.json.full_name.split(' ')[0], last_name: $('State Items').item.json.full_name.split(' ').slice(1).join(' '), full_name: $('State Items').item.json.full_name, email: $('State Items').item.json.email, phone: $('State Items').item.json.phone || '', role: $('State Items').item.json.title, opportunity_name: $('State Items').item.json.full_name + ' - ' + $('State Items').item.json.title, stage: 'Replied', source: 'TalentBridge copilot' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        -100
+      ],
+      "id": "692f916b-218b-510a-92c9-e2c5c93352bf",
+      "name": "Send Replied to GHL",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## RC-3 Outreach\nRuns every 2 minutes (or click **Run Now**). Only candidates a recruiter has **Approved** are touched.\n\n1. New approved candidates get a 3-email sequence (delays in **Bot Config**, in minutes).\n2. For candidates who already have an email thread, **Get Thread** checks for a reply. A reply = a message in the thread that we did not send and that is not a bounce or an automatic reply. Reply found: sequence stopped, stage *Replied*. A bounce (wrong address) stops the sequence and is reported in Slack, it is never counted as a reply.\n3. Otherwise, if an email is due, it is written from a fixed template and sent: email 1 is a new message, emails 2 and 3 are replies in the same thread.\n4. Every email and every reply is announced in Slack.\n5. GoHighLevel: after email 1 the candidate is sent to the Contacted webhook, and when a reply stops the sequence to the Replied webhook, so the card moves in the GHL pipeline.\n\n**TEST MODE:** while **test_email** in Bot Config is your own address, ALL emails are delivered to you, never to the candidate. Set test_email to an empty value only for real use.\n\n**Before the first run**\n- **Bot Config**: your Gmail address (test_email) and the two GHL webhook URLs (ghl_webhook_contacted, ghl_webhook_replied).\n- Credentials: Supabase API (Prepare Outreach, Mark Replied, Mark Bounced, Mark Sent), Gmail OAuth2 (Get Thread, Send First Email, Send Follow-up), Slack Bot Token (the Post nodes).\n- For real timing use delays like 0,2880,7200 (now, +2 days, +5 days).",
+        "height": 500,
+        "width": 620
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -420
+      ],
+      "id": "800fb5fd-dbbb-5736-aee5-8f7176410bee",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "Every 2 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Bot Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Now": {
+      "main": [
+        [
+          {
+            "node": "Bot Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare Outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Outreach": {
+      "main": [
+        [
+          {
+            "node": "State Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State Items": {
+      "main": [
+        [
+          {
+            "node": "Has Thread?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Thread": {
+      "main": [
+        [
+          {
+            "node": "Classify Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Thread": {
+      "main": [
+        [
+          {
+            "node": "Replied?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Bounced": {
+      "main": [
+        [
+          {
+            "node": "Bounce New?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Replied": {
+      "main": [
+        [
+          {
+            "node": "Post Reply Notice",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Replied to GHL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email": {
+      "main": [
+        [
+          {
+            "node": "First Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send First Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Sent": {
+      "main": [
+        [
+          {
+            "node": "Post Sent Notice",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "First Email Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First Email Sent?": {
+      "main": [
+        [
+          {
+            "node": "Send Contacted to GHL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Thread?": {
+      "main": [
+        [
+          {
+            "node": "Get Thread",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Due Now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replied?": {
+      "main": [
+        [
+          {
+            "node": "Mark Replied",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bounced?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bounced?": {
+      "main": [
+        [
+          {
+            "node": "Mark Bounced",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Due Now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bounce New?": {
+      "main": [
+        [
+          {
+            "node": "Post Bounce Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due Now?": {
+      "main": [
+        [
+          {
+            "node": "Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First Email?": {
+      "main": [
+        [
+          {
+            "node": "Send First Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

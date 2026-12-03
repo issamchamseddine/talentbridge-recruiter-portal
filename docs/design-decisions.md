@@ -1,0 +1,11 @@
+# Design decisions
+
+- **Job description format:** title and client, about the role, responsibilities, must-haves, nice-to-haves, hours, salary, start date and notes. Everything comes from the call; anything not said is "Not discussed". Contradictions go into a "please confirm with the client" box. The same call also produces structured requirements (skills with minimum years, languages) that drive the search.
+- **Pipeline stages:** Shortlisted, Approved, Contacted, Replied, Interview, Placed, Rejected. The copilot owns the first four; a recruiter owns the last three.
+- **Database:** Supabase (Postgres). One row per person (the newest CV wins), one row per CV file with its status (current, superseded, duplicate, older version, unreadable), roles, shortlists, outreach steps and test runs. The original CV files are kept in a storage bucket. Database functions make every state change atomic (storing a CV, approving, sending, replying), so double clicks and concurrent uploads are safe.
+- **Hybrid AI and code:** Gemini reads CVs into facts, reads questions into requirements and writes job descriptions. Plain code decides who matches, scores and writes the reasons. The AI never picks or describes a candidate, which is why the bot cannot invent one, and why it keeps working with simple keyword matching if the AI is unavailable.
+- **Scoring:** 60 for meeting every must-have, up to 20 for experience beyond the minimum, up to 10 for total seniority, up to 10 for nice-to-haves.
+- **Approvals:** nothing is sent without a click. Clicks are idempotent: the database only changes things that are still waiting, and the recruiter gets a private note when something was already handled.
+- **Reply detection:** a reply is a message we did not send that is not a bounce or an automatic reply. Bounces stop the sequence and are reported.
+- **Portal:** a "hiring desk" for a non-technical recruiter: roles with shortlists, a pipeline ribbon, flagged CVs with Mark as checked, the bot's test page. It refreshes by itself and keeps secrets on the server.
+- **Testing:** the data set was generated with known answers (55 people in 60 files, one scanned CV, three people twice, two updated CVs, three broken files). Ten questions with right answers are asked to the real bot and graded by code.

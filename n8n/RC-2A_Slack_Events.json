@@ -1,0 +1,754 @@
+{
+  "name": "RC-2A Slack Events",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rc-slack-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "f537419e-c489-5755-bd84-d86ff83ba16a",
+      "name": "Slack Events",
+      "webhookId": "eb2af637-ecd4-5924-94a5-b6e45aecb7d0"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.body.challenge || 'ok' }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        300
+      ],
+      "id": "9c35a65b-505b-5a23-9736-ba61ba49ac44",
+      "name": "Ack to Slack"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f3dd034a-7eb6-5918-babe-4f7ee4b2987c",
+              "name": "supabase_url",
+              "value": "https://hrjekichizuchrirjjur.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "06af5d17-5318-5d3e-a464-0b6e9154e5d3",
+              "name": "gemini_model",
+              "value": "gemini-flash-lite-latest",
+              "type": "string"
+            },
+            {
+              "id": "7f529b9d-aab0-5651-a0ac-cf4dbf5b9187",
+              "name": "gemini_model_backup",
+              "value": "gemini-flash-latest",
+              "type": "string"
+            },
+            {
+              "id": "d8ecb976-dd6e-55be-bf48-e72a75694e6d",
+              "name": "new_roles_channel",
+              "value": "C0CJNM971CL",
+              "type": "string"
+            },
+            {
+              "id": "2b7a4b32-f3db-5ed8-84f0-ab2aa7625756",
+              "name": "ask_channel",
+              "value": "C0CJJR4ANHY",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        300
+      ],
+      "id": "604f76a4-969b-5bdc-8139-2617bd8d81de",
+      "name": "Bot Config"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ (() => { const e = $json.body && $json.body.event; if (!e || $json.headers['x-slack-retry-num'] || e.bot_id || (e.subtype && e.subtype !== 'thread_broadcast') || !e.text) return 2; const thread = e.thread_ts && e.thread_ts !== e.ts; if (e.channel === $json.new_roles_channel) return thread ? 2 : 0; if (e.channel === $json.ask_channel) return thread ? 3 : 1; return 2; })() }}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        660,
+        300
+      ],
+      "id": "53e35510-760a-5edc-abc6-31d091c3a74a",
+      "name": "Route Message"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "401a7e52-ffd1-542b-b5a3-a5f8a659260e",
+              "name": "question",
+              "value": "={{ $json.body.event.text.replace(/<[^>|]+\\|([^>]+)>/g,'$1').replace(/<([^>]+)>/g,'$1').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "bff83d29-3c8b-57d2-a03f-5d81d78bddbb",
+              "name": "channel",
+              "value": "={{ $json.body.event.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "f86ccd69-3267-50bb-a518-5e4248485bea",
+              "name": "thread_ts",
+              "value": "={{ $json.body.event.ts }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        900,
+        520
+      ],
+      "id": "13b2d85c-7091-50bb-94a4-b594af3b33d7",
+      "name": "Question Item"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://slack.com/api/conversations.replies?channel=' + $('Bot Config').first().json.body.event.channel + '&ts=' + $('Bot Config').first().json.body.event.thread_ts + '&limit=30' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        700
+      ],
+      "id": "a036ab05-6d89-5788-bdd3-6e28f75bbff8",
+      "name": "Get Thread History",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// A reply inside a thread continues the conversation: earlier messages of the recruiter are added so a follow-up\n// such as \"only those in Lebanon\" builds on the earlier question.\nconst ev = $('Bot Config').first().json.body.event;\nconst clean = (t) => String(t || '').replace(/<mailto:([^|>]+)\\|[^>]*>/g, '$1').replace(/<[^>|]+\\|([^>]+)>/g, '$1').replace(/<([^>]+)>/g, '$1')\n  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();\nconst msgs = Array.isArray($json && $json.messages) ? $json.messages : [];\nconst prev = msgs.filter(m => m.text && !m.bot_id && !m.subtype && m.ts !== ev.ts && Number(m.ts) < Number(ev.ts)).slice(-4).map(m => clean(m.text));\nconst latest = clean(ev.text);\nconst question = prev.length\n  ? `Earlier in this conversation the recruiter asked: ${prev.map(x => '\"' + x + '\"').join(' and then ')}. New message: \"${latest}\". Combine them: keep the earlier requirements and apply the new message on top; if the new message changes an earlier requirement, the new one wins.`\n  : latest;\nreturn [{ json: { question, channel: ev.channel, thread_ts: ev.thread_ts } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        700
+      ],
+      "id": "0e8a2858-f842-5ccf-b6c7-06723974f2f0",
+      "name": "Thread Question"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1340,
+        600
+      ],
+      "id": "35652820-0540-5fa9-9f27-692b4a9a7f86",
+      "name": "Question Ready"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": ""
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        600
+      ],
+      "id": "32bd3130-7bfd-531b-b0a0-f88ec4d9412e",
+      "name": "Ask Search Engine"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Question Ready').first().json.channel, thread_ts: $('Question Ready').first().json.thread_ts, text: $json.answer_text || 'Sorry, something went wrong while searching.', mrkdwn: true, unfurl_links: false }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        600
+      ],
+      "id": "ed8e8bbb-c3d3-5822-9919-64d3089be6a0",
+      "name": "Post Answer"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Bot Config').first().json.body.event.channel, thread_ts: $('Bot Config').first().json.body.event.ts, text: ':hourglass_flowing_sand: Reading the transcript and writing the job description. This takes up to a minute.' }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        80
+      ],
+      "id": "0f706b1e-f082-533f-ad64-0864636e7110",
+      "name": "Post Working Note"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rpc/rc_search_data' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        80
+      ],
+      "id": "6d49ac50-cc0f-5f0f-b2b5-26bbd01643ff",
+      "name": "Load Skills",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Builds the Gemini request that turns a call transcript into a job description + search requirements.\nconst st = $('Bot Config').first().json;\nconst ev = st.body.event;\nconst clean = (t) => String(t || '')\n  .replace(/<mailto:([^|>]+)\\|[^>]*>/g, '$1').replace(/<[^>|]+\\|([^>]+)>/g, '$1').replace(/<(https?:[^>]+)>/g, '$1')\n  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');\nconst transcript = clean(ev.text).trim();\nconst data = $json || {};\nconst vocab = {};\nfor (const c of (Array.isArray(data.candidates) ? data.candidates : [])) for (const s of (c.skills || [])) vocab[s.name] = (vocab[s.name] || 0) + 1;\nconst vocabText = Object.entries(vocab).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} (${k})`).join('; ');\nconst too_short = transcript.length < 200;\n\nconst prompt =\n`Read this call transcript between a recruiter and a US client about a role to fill. Fill in the JSON job description and the search requirements.\n\nRules:\n- Use ONLY facts said in the call. Never invent a fact. If something was not discussed, write \"Not discussed\" (or use an empty list).\n- Each field is described in the response format. Fill EVERY field.\n- Skill names for the requirements must be copied exactly from this list of skills in the candidate database (number of candidates in brackets): ${vocabText}\n- If a required skill is not in that list, use the skill as the client said it.\n\nTRANSCRIPT:\n${transcript}`;\n\nconst S = (d) => ({ type: 'STRING', description: d });\nconst A = (d, items) => ({ type: 'ARRAY', description: d, items: items || { type: 'STRING' } });\nconst reqItem = { type: 'OBJECT', properties: {\n    label: S('Short plain-English name of the requirement'),\n    skills: A('Acceptable skill names, any one of them satisfies the requirement'),\n    min_years: { type: 'NUMBER', description: 'Minimum years the client clearly requires, 0 if none. If the client gave two numbers use the lower, firm one.' } },\n  required: ['label', 'skills', 'min_years'] };\nconst schema = { type: 'OBJECT', propertyOrdering: ['title', 'client_company', 'client_name', 'client_email', 'about', 'responsibilities', 'must_haves', 'nice_to_haves', 'hours', 'salary', 'start_date', 'notes', 'open_questions', 'requirements'],\n  properties: {\n    title: S('The role title only, a few words'),\n    client_company: S('Client company name'),\n    client_name: S('Client contact first and last name, or Not discussed'),\n    client_email: S('Client email address if it was said or written, otherwise an empty string'),\n    about: S('Two or three sentences describing the role and the company'),\n    responsibilities: A('Four to six short bullet points of what the person will do, based only on the call'),\n    must_haves: A('Short plain-English bullets of what the client requires'),\n    nice_to_haves: A('Short plain-English bullets of what the client would like but does not require'),\n    hours: S('Working hours and time zone'),\n    salary: S('Salary range per month in USD, as said'),\n    start_date: S('When the person should start'),\n    notes: S('Unusual conditions such as an NDA, a weekend shift, a code sample or a deadline, or an empty string'),\n    open_questions: A('Things the client said that are vague or contradict themselves, each as one short sentence for the recruiter to confirm. Empty list if none'),\n    requirements: { type: 'OBJECT', description: 'The same requirements as structured search criteria',\n      properties: {\n        musts: A('One item per must-have. \"A and B\" is two items, \"A or B\" is one item with both skill names', reqItem),\n        nice: A('One item per nice-to-have', reqItem),\n        languages: A('Spoken languages the client requires', { type: 'OBJECT', properties: { language: S('Language name'), min_level: S('One of: basic, intermediate, fluent, native') }, required: ['language', 'min_level'] }) },\n      required: ['musts', 'nice', 'languages'] } },\n  required: ['title', 'client_company', 'client_name', 'client_email', 'about', 'responsibilities', 'must_haves', 'nice_to_haves', 'hours', 'salary', 'start_date', 'notes', 'open_questions', 'requirements'] };\nconst body = too_short\n  ? { contents: [{ parts: [{ text: 'Return an empty JSON object.' }] }], generationConfig: { responseMimeType: 'application/json' } }\n  : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 8192, responseMimeType: 'application/json', responseSchema: schema } };\nreturn [{ json: { too_short, transcript, model: st.gemini_model, backup_model: st.gemini_model_backup, request: body } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        80
+      ],
+      "id": "c7d1ed45-5909-5c14-bcd7-e3eeac227e25",
+      "name": "Build JD Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + $json.model + ':generateContent' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        80
+      ],
+      "id": "f5fc66b1-12c1-5ab6-bf59-2d540974d40d",
+      "name": "Gemini JD",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "942cd37e-0280-51bd-b978-e07ad62eb277",
+              "leftValue": "={{ (() => { try { const d = JSON.parse($json.candidates[0].content.parts[0].text); return !!d.title && String(d.title).length < 120 && Array.isArray(d.responsibilities); } catch (e) { return false; } })() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1780,
+        80
+      ],
+      "id": "d88f5ed5-c37c-5004-97ba-e6b834b119ef",
+      "name": "JD Answer Usable?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + $('Bot Config').first().json.gemini_model_backup + ':generateContent' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Build JD Request').first().json.request) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        260
+      ],
+      "id": "45a83515-27a7-5039-b5d9-ef4bf1b9afc1",
+      "name": "Gemini JD Backup",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 6000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parses Gemini's job description, checks it, and prepares the database record.\nconst st = $('Bot Config').first().json;\nconst ev = st.body.event;\nconst ctx = $('Build JD Request').first().json;\nconst fail = (error) => [{ json: { ok: false, error, channel: ev.channel, thread_ts: ev.ts } }];\nif (ctx.too_short) return fail(':warning: That message is too short to be a call transcript. Please paste the full transcript of the client call (at least a few paragraphs) and I will write the job description.');\nlet d;\ntry { d = JSON.parse($json.candidates[0].content.parts[0].text); }\ncatch (e) {\n  if (/429|503|quota|exhaust|unavailable|demand|rate limit|overload/i.test(JSON.stringify($json.error || ''))) return fail(':hourglass: The AI service is busy or its daily limit is used up. Wait a minute and paste the transcript again, or change the model names in the node *Bot Config* (gemini_model and gemini_model_backup) and paste it again.');\n  return fail(':warning: I could not write a job description from that transcript (the AI did not return a usable answer). Please paste it again in a minute.');\n}\nconst arr = (x) => Array.isArray(x) ? x.filter(Boolean) : [];\nconst rq = d.requirements || {};\nconst norm = (a) => arr(a).map(m => ({ label: m.label || (arr(m.skills)[0] || ''), skills: arr(m.skills).length ? arr(m.skills) : [m.label || ''], min_years: Number(m.min_years) || 0 })).filter(m => m.skills[0]);\nconst requirements = {\n  musts: norm(rq.musts), nice: norm(rq.nice),\n  languages: arr(rq.languages).filter(l => l.language).map(l => ({ language: l.language, min_level: ['basic', 'intermediate', 'fluent', 'native'].includes(l.min_level) ? l.min_level : 'fluent' })),\n  exclude_languages: [] };\nif (!d.title || (requirements.musts.length === 0 && requirements.languages.length === 0))\n  return fail(':warning: I could not find a role title or any requirements in that text. Is it a transcript of a client call?');\nconst cleanName = (x) => String(x || '').replace(/\\bnot discussed\\b/ig, '').replace(/\\s+/g, ' ').trim();\nconst nd = (x) => (x && String(x).trim()) ? String(x).trim() : 'Not discussed';\nconst bullets = (a) => a.length ? a.map(x => '\u2022 ' + x).join('\\n') : '\u2022 Not discussed';\nconst contact = [cleanName(d.client_name), d.client_email ? '(' + d.client_email + ')' : ''].filter(Boolean).join(' ');\nconst md = [\n  `*${d.title}*` + (d.client_company ? ` - ${d.client_company}` : ''),\n  contact ? `Client contact: ${contact}` : '',\n  `\\n*About the role*\\n${nd(d.about)}`,\n  `\\n*Responsibilities*\\n${bullets(arr(d.responsibilities))}`,\n  `\\n*Must-haves*\\n${bullets(arr(d.must_haves))}`,\n  `\\n*Nice-to-haves*\\n${bullets(arr(d.nice_to_haves))}`,\n  `\\n*Hours:* ${nd(d.hours)}\\n*Salary:* ${nd(d.salary)}\\n*Start date:* ${nd(d.start_date)}`,\n  d.notes && d.notes.trim() && d.notes.trim().toLowerCase() !== 'not discussed' ? `*Notes:* ${d.notes.trim()}` : ''\n].filter(x => x !== '').join('\\n');\nconst record = {\n  title: d.title, client_company: d.client_company || null, client_name: cleanName(d.client_name) || null, client_email: d.client_email || null,\n  jd_markdown: md, requirements, transcript: ctx.transcript, status: 'pending_approval', slack_channel: ev.channel, slack_ts: ev.ts };\nreturn [{ json: { ok: true, record, md, open_questions: arr(d.open_questions), channel: ev.channel, thread_ts: ev.ts } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        80
+      ],
+      "id": "fcd97b69-f317-5af8-a966-90529c7ca122",
+      "name": "Build JD Record"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f50e5d54-222c-5464-b26d-c98c982dfe6a",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2220,
+        80
+      ],
+      "id": "ea5c598e-bba0-5c79-ae1f-4ddfb65b9078",
+      "name": "JD OK?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Bot Config').first().json.supabase_url + '/rest/v1/rc_roles' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.record) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        0
+      ],
+      "id": "aaa70029-3026-57fa-aa12-6a91fe713eba",
+      "name": "Save Role",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Builds the Slack message (job description + Approve / Reject buttons).\nconst ctx = $('Build JD Record').first().json;\nconst saved = Array.isArray($json) ? $json[0] : $json;\nconst id = saved && saved.id;\nif (!id) return [{ json: { channel: ctx.channel, thread_ts: ctx.thread_ts, text: ':x: The job description was written but could not be saved to the database, so there is nothing to approve. Please post the transcript again.', blocks: null } }];\nconst rq = ctx.record.requirements;\nconst criteria = [...rq.musts.map(m => m.label + (m.min_years ? ` ${m.min_years}+ yrs` : '')), ...rq.languages.map(l => `${l.language} (${l.min_level} or better)`)].join(' \u00b7 ');\nconst chunks = []; let cur = '';\nfor (const line of ctx.md.split('\\n')) { if ((cur + '\\n' + line).length > 2800) { chunks.push(cur); cur = line; } else cur = cur ? cur + '\\n' + line : line; }\nif (cur) chunks.push(cur);\nconst blocks = [\n  { type: 'header', text: { type: 'plain_text', text: ('Job description for approval: ' + ctx.record.title).slice(0, 150) } },\n  ...chunks.map(t => ({ type: 'section', text: { type: 'mrkdwn', text: t } })),\n  { type: 'divider' },\n  { type: 'context', elements: [{ type: 'mrkdwn', text: `:mag: *Candidates will be searched with:* ${criteria}` }] }\n];\nif (ctx.open_questions.length) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: ':warning: *Please confirm with the client:*\\n' + ctx.open_questions.map(q => '\u2022 ' + q).join('\\n') } });\nblocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: 'Nothing is sent to the client or to any candidate until you click Approve.' }] });\nblocks.push({ type: 'actions', elements: [\n  { type: 'button', text: { type: 'plain_text', text: 'Approve' }, style: 'primary', action_id: 'approve_jd', value: String(id) },\n  { type: 'button', text: { type: 'plain_text', text: 'Reject' }, style: 'danger', action_id: 'reject_jd', value: String(id) }] });\nreturn [{ json: { channel: ctx.channel, thread_ts: ctx.thread_ts, text: 'Job description for approval: ' + ctx.record.title, blocks } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        0
+      ],
+      "id": "501d5dbd-3c89-57db-b0a4-572957e82f8c",
+      "name": "Build JD Message"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $json.channel, thread_ts: $json.thread_ts, text: $json.text, blocks: $json.blocks || undefined, unfurl_links: false }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        0
+      ],
+      "id": "3f546656-3bf6-5350-8600-ada27de3891b",
+      "name": "Post JD Message"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $json.channel, thread_ts: $json.thread_ts, text: $json.error }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        200
+      ],
+      "id": "82358382-3c0a-530d-acfe-9504256db47c",
+      "name": "Post JD Error"
+    },
+    {
+      "parameters": {
+        "content": "## RC-2A Slack Events\nTwo things happen here:\n- A message in **#ask-candidates** = a question. The search engine (RC-S) answers in the thread with the top 5, scores, reasons and CV file names.\n- A message in **#new-roles** = a client call transcript. Gemini writes the job description and search requirements, the role is saved as *pending_approval*, and the job description is posted with Approve / Reject buttons (the buttons are handled by RC-2B).\n\n**Before the first run**\n1. Node **Bot Config**: replace YOUR-PROJECT-REF with your Supabase project reference.\n2. Credentials: **Load Skills** and **Save Role** = Supabase API, **Gemini JD** = Google Gemini(PaLM) API, **Post Answer / Get Thread History / Post JD Message / Post JD Error / Post Working Note** = Slack Bot Token (Header Auth).\n3. Node **Ask Search Engine**: pick the workflow *RC-S Search Engine*.\n4. Publish this workflow and RC-S. Put this workflow's PRODUCTION webhook URL in Slack > Event Subscriptions.\n\nIf the first Gemini model fails or returns garbage, the backup model in **Bot Config** is tried automatically. Replies written inside a thread of #ask-candidates continue the conversation: the recruiter's earlier messages in that thread are added, so \"only those in Lebanon\" builds on the previous question. Bot messages, Slack retries and edits are ignored.",
+        "height": 520,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -340
+      ],
+      "id": "316b7ccb-9e9c-5253-8df3-d21deca46399",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "Slack Events": {
+      "main": [
+        [
+          {
+            "node": "Ack to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack to Slack": {
+      "main": [
+        [
+          {
+            "node": "Bot Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Config": {
+      "main": [
+        [
+          {
+            "node": "Route Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Message": {
+      "main": [
+        [
+          {
+            "node": "Post Working Note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Question Item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        [
+          {
+            "node": "Get Thread History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Working Note": {
+      "main": [
+        [
+          {
+            "node": "Load Skills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question Item": {
+      "main": [
+        [
+          {
+            "node": "Question Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question Ready": {
+      "main": [
+        [
+          {
+            "node": "Ask Search Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Search Engine": {
+      "main": [
+        [
+          {
+            "node": "Post Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Thread History": {
+      "main": [
+        [
+          {
+            "node": "Thread Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thread Question": {
+      "main": [
+        [
+          {
+            "node": "Question Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Skills": {
+      "main": [
+        [
+          {
+            "node": "Build JD Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build JD Request": {
+      "main": [
+        [
+          {
+            "node": "Gemini JD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini JD": {
+      "main": [
+        [
+          {
+            "node": "JD Answer Usable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini JD Backup": {
+      "main": [
+        [
+          {
+            "node": "Build JD Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build JD Record": {
+      "main": [
+        [
+          {
+            "node": "JD OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Role": {
+      "main": [
+        [
+          {
+            "node": "Build JD Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build JD Message": {
+      "main": [
+        [
+          {
+            "node": "Post JD Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JD Answer Usable?": {
+      "main": [
+        [
+          {
+            "node": "Build JD Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gemini JD Backup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JD OK?": {
+      "main": [
+        [
+          {
+            "node": "Save Role",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post JD Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,459 @@
+{
+  "name": "RC-1 CV Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "TalentBridge - Upload CVs",
+        "formDescription": "Select one or more CV files (PDF or Word). A newer CV of the same person replaces the older one. A summary is posted in Slack when finished.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "CVs",
+              "fieldType": "file",
+              "multipleFiles": true,
+              "acceptFileTypes": ".pdf,.docx",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "726cb699-c39e-575f-aa36-0fcb20ecf7eb",
+      "name": "CV Upload Form",
+      "webhookId": "ba11e289-7560-57ce-a110-2a7eba26956b"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ===== EDIT THESE 3 VALUES ONLY =====\nconst CFG = {\n  supabase_url: 'https://hrjekichizuchrirjjur.supabase.co',   // Supabase > Project Settings > API > Project URL\n  gemini_model: 'gemini-flash-lite-latest',                // Gemini model used to read CVs\n  slack_channel: 'C0CJQEYQ1AT'                             // #outreach-log (the log channel)\n};\n// ====================================\n// One output item per uploaded file. Decides how each file will be read.\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const bins = items[i].binary || {};\n  for (const [key, bin] of Object.entries(bins)) {\n    const name = bin.fileName || key;\n    const ext = (name.split('.').pop() || '').toLowerCase();\n    let route = 'other', b64 = '';\n    if (ext === 'docx') route = 'docx';\n    else if (ext === 'pdf') {\n      const buf = await this.helpers.getBinaryDataBuffer(i, key);\n      // text PDFs contain font objects; image-only scans do not\n      if (buf.toString('latin1').includes('/Font')) route = 'pdf';\n      else { route = 'scan'; b64 = buf.toString('base64'); }\n    }\n    // A .docx is a zip file. The Unzip node only accepts the .zip name, so we relabel the binary (the real name stays in file_name).\n    const binOut = (route === 'docx') ? { ...bin, fileName: name + '.zip', fileExtension: 'zip', mimeType: 'application/zip' } : bin;\n    out.push({ json: { file_name: name, ext, route, ocr_b64: b64, cfg: CFG }, binary: { data: binOut } });\n  }\n}\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "id": "0108a14d-36d8-562f-bd2a-c04b3ee8ebf3",
+      "name": "Split Files"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.cfg.supabase_url + '/storage/v1/object/cvs/' + encodeURIComponent($json.file_name).replace(/\\(/g, '%28').replace(/\\)/g, '%29') }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-upsert",
+              "value": "true"
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $json.ext === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : ($json.ext === 'pdf' ? 'application/pdf' : 'application/octet-stream') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        520
+      ],
+      "id": "d5a0c643-f781-586b-a1d2-2a1e434572d1",
+      "name": "Store Original File",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ['pdf','docx'].indexOf($json.route) === -1 ? 2 : ['pdf','docx'].indexOf($json.route) }}"
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        480,
+        300
+      ],
+      "id": "3cde1002-e017-50b9-9359-11ba8be570a0",
+      "name": "File Type"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {
+          "keepSource": "json"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        720,
+        120
+      ],
+      "id": "f93205d4-2ef6-51ce-b0a1-455afe79ee22",
+      "name": "Extract PDF Text",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "decompress",
+        "binaryPropertyName": "data",
+        "outputPrefix": "file_"
+      },
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        300
+      ],
+      "id": "3aa70536-d2c8-57b9-bec3-80167bfac9c1",
+      "name": "Unzip DOCX",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Finds word/document.xml among the unzipped files and turns it into plain text.\nlet fn = 'unknown.docx';\ntry { fn = $('Split Files').item.json.file_name; } catch (e) {}\nlet xml = '';\nfor (const key of Object.keys($input.item.binary || {})) {\n  const s = (await this.helpers.getBinaryDataBuffer($itemIndex, key)).toString('utf8');\n  if (s.includes('<w:body')) { xml = s; break; }\n}\nconst text = xml\n  .replace(/<\\/w:p>/g, '\\n').replace(/<w:tab\\/>/g, '\\t').replace(/<w:br\\/>/g, '\\n')\n  .replace(/<[^>]+>/g, '')\n  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&apos;/g, \"'\")\n  .replace(/\\n{3,}/g, '\\n\\n').trim();\nreturn { json: { file_name: fn, ext: 'docx', route: 'docx', text } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ],
+      "id": "c6d0af40-0397-5ece-804a-f8e02de499f2",
+      "name": "DOCX to Text"
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1160,
+        300
+      ],
+      "id": "cdc7857b-08b4-57bd-9975-a0c4f741850f",
+      "name": "Join Files"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Prepares one Gemini request per file (or a harmless dummy request for files that cannot be read).\nconst cfg = $('Split Files').first().json.cfg;\nconst j = $json;\nlet src = j;\nif (!j.file_name) { try { src = $('Split Files').item.json; } catch (e) {} }\nlet file_name = src.file_name || j.file_name || '';\nif (!file_name) { try { file_name = $input.item.binary.data.fileName || ''; } catch (e) {} }\nfile_name = file_name || 'unknown-file';\nconst route = src.route || j.route || 'other';\nconst ext = src.ext || j.ext || '';\nconst text = (route === 'pdf' || route === 'docx') ? String(j.text || '').trim() : '';\n\nlet fail_reason = '';\nif (route === 'other') fail_reason = 'Unsupported file type (.' + ext + ') - only PDF and Word files can be read';\nelse if (route !== 'scan' && text.length < 80) fail_reason = 'File has no readable text';\nelse if (route === 'scan' && !src.ocr_b64) fail_reason = 'Scanned file could not be loaded';\n\nconst schema = {\n  type: 'OBJECT',\n  properties: {\n    full_name: { type: 'STRING' }, email: { type: 'STRING' }, phone: { type: 'STRING' },\n    city: { type: 'STRING' }, country: { type: 'STRING' }, current_title: { type: 'STRING' },\n    years_total: { type: 'NUMBER' }, cv_date: { type: 'STRING' }, summary: { type: 'STRING' },\n    languages: { type: 'ARRAY', items: { type: 'OBJECT', properties: { language: { type: 'STRING' }, level: { type: 'STRING' } } } },\n    skills: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, years: { type: 'NUMBER' } } } },\n    full_text: { type: 'STRING' }\n  }\n};\nconst prompt =\n`You extract structured facts from ONE CV. Return JSON only.\nRules:\n- Use only facts written in the CV. Never guess or invent. If something is missing use an empty string, or 0 for numbers.\n- email must be lowercase.\n- skills: every professional skill, tool and domain experience with its years of experience as a number. If the CV states years, use them. If it only gives job date ranges, add up the months of the jobs where the skill was used (a job ending in \"Present\" ends at the CV date) and divide by 12, rounded to the nearest 0.5.\n- Normalise names: \"HighLevel\", \"Go High Level\", \"GHL\" -> \"GoHighLevel\"; \"NodeJS\", \"Node\" -> \"Node.js\"; \"ReactJS\" -> \"React\". Keep \"QuickBooks Online\" as written.\n- Also list stated domain experience as skills, for example \"Dental practice accounting\", \"Spanish-language support\", \"Executive support\".\n- languages: level must be one of native, fluent, intermediate, basic.\n- years_total: total years of professional experience.\n- cv_date: the month this CV was last updated as YYYY-MM if it says so (for example \"CV updated: Sep 2026\"); otherwise the most recent date in the CV; otherwise an empty string.\n- summary: two factual sentences.\n- full_text: ONLY when the CV is attached as a scanned document, give a complete transcription of it. Otherwise an empty string.`;\n\nlet body;\nif (fail_reason) {\n  body = { contents: [{ parts: [{ text: 'Return an empty JSON object.' }] }], generationConfig: { responseMimeType: 'application/json' } };\n} else {\n  const parts = route === 'scan'\n    ? [{ inline_data: { mime_type: 'application/pdf', data: src.ocr_b64 } }, { text: prompt }]\n    : [{ text: prompt + '\\n\\n--- CV TEXT ---\\n' + text }];\n  body = { contents: [{ parts }], generationConfig: { temperature: 0, maxOutputTokens: 8192, responseMimeType: 'application/json', responseSchema: schema } };\n}\nreturn { json: { file_name, ext, route, cv_text: text, fail_reason, model: cfg.gemini_model, request: body } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        300
+      ],
+      "id": "62226d24-8509-5be3-b478-9acb4268e73e",
+      "name": "Build Extraction Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + $json.model + ':generateContent' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googlePalmApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 4000
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        300
+      ],
+      "id": "f6f7408f-5adb-5eed-837f-d5beebdf9cf1",
+      "name": "Gemini Extract",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 6000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Turns Gemini's answer into a database record, or into a \"flag this CV\" record.\nconst cfg = $('Split Files').first().json.cfg;\nconst ctx = $('Build Extraction Request').all()[$itemIndex].json;   // same position as this item\nconst fail = (note) => ({ json: { ok: false, file_name: ctx.file_name, note, supabase_url: cfg.supabase_url } });\nif (ctx.fail_reason) return fail(ctx.fail_reason);\nlet d;\ntry { d = JSON.parse($json.candidates[0].content.parts[0].text); }\ncatch (e) { return fail('AI could not read this CV (' + (($json.error && $json.error.message) || 'invalid answer') + ')'); }\nif (!d.full_name || !Array.isArray(d.skills) || d.skills.length === 0) return fail('No candidate name or skills found in this CV');\nconst email = String(d.email || '').trim().toLowerCase();\nconst key = email || ('name:' + d.full_name.trim().toLowerCase().replace(/\\s+/g, ' '));\nconst scan = ctx.route === 'scan';\nconst text = (scan ? String(d.full_text || '') : ctx.cv_text).replace(/\\u0000/g, '').replace(/[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, ' ');   // databases reject NUL characters\nif (scan && text.length < 80) return fail('Scanned CV could not be read by OCR');\nconst p = {\n  file_name: ctx.file_name, file_type: ctx.ext, candidate_key: key, full_name: d.full_name.trim(), email,\n  phone: d.phone || '', city: d.city || '', country: d.country || '',\n  languages: d.languages || [], skills: d.skills, years_total: (d.years_total === undefined ? null : d.years_total),\n  current_title: d.current_title || '', summary: d.summary || '', cv_text: text, cv_date: d.cv_date || '',\n  read_method: scan ? 'ocr' : 'text', needs_review: scan,\n  review_reason: scan ? 'Image-only scan - text was read by OCR, please check the details' : null\n};\nreturn { json: { ok: true, file_name: ctx.file_name, p, supabase_url: cfg.supabase_url } };\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        300
+      ],
+      "id": "f6b974e9-7fe4-5dbd-be79-9cd626250505",
+      "name": "Build Candidate Record"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.supabase_url + ($json.ok ? '/rest/v1/rpc/rc_upsert_candidate' : '/rest/v1/rc_cv_files?on_conflict=file_name') }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Prefer",
+              "value": "={{ $json.ok ? 'return=representation' : 'resolution=merge-duplicates,return=representation' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ok ? { p: $json.p } : { file_name: $json.file_name, status: 'unreadable', needs_review: true, note: $json.note, read_method: 'none' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2040,
+        300
+      ],
+      "id": "0f64452b-0b56-598b-9ee5-f369fb259fb4",
+      "name": "Save to Supabase",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One Slack message for the whole upload.\nconst recs = $('Build Candidate Record').all().map(i => i.json);\nconst res = $('Save to Supabase').all().map(i => i.json);\nconst base = $('Split Files').first().json.cfg.supabase_url + '/storage/v1/object/public/cvs/';\nconst lk = (f) => ' <' + base + encodeURIComponent(f).replace(/\\(/g, '%28').replace(/\\)/g, '%29') + '|open>';\nconst L = { inserted: [], replaced: [], duplicate: [], older_ignored: [], flagged: [], ocr: [], errors: [] };\nconst err = (o) => (o && ((o.error && (o.error.message || o.error)) || (o.code && o.message))) || null;\nrecs.forEach((r, i) => {\n  const o = res[i] || {};\n  if (!r.ok) {\n    L.flagged.push(r.file_name + lk(r.file_name) + ' - ' + r.note);\n    if (err(o)) L.errors.push(r.file_name + ' - could not save the flag: ' + err(o));\n  } else if (!o.action) {\n    L.errors.push(r.file_name + ' - database error: ' + (err(o) || 'no answer'));\n  } else {\n    (L[o.action] || L.errors).push(r.p.full_name + ' (' + r.file_name + ')');\n    if (r.p.needs_review) L.ocr.push(r.file_name);\n  }\n});\nconst sec = (icon, title, arr) => arr.length ? `${icon} *${title}* (${arr.length})\\n` + arr.map(x => '   - ' + x).join('\\n') : '';\nconst text = [\n  `*CV intake finished* - ${recs.length} file(s) processed`,\n  sec(':white_check_mark:', 'New candidates added', L.inserted),\n  sec(':arrows_counterclockwise:', 'Updated - newer CV replaced the old one', L.replaced),\n  sec(':repeat:', 'Duplicate of a CV already stored - ignored', L.duplicate),\n  sec(':hourglass:', 'Older version of a CV already stored - ignored', L.older_ignored),\n  sec(':mag:', 'Read by OCR - please check', L.ocr.map(f => f + lk(f))),\n  sec(':warning:', 'NEEDS ATTENTION - could not be read', L.flagged),\n  sec(':x:', 'Errors', L.errors)\n].filter(Boolean).join('\\n\\n');\nreturn [{ json: { text } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2260,
+        300
+      ],
+      "id": "efc16e83-42fe-5c22-af3f-32b3673289b0",
+      "name": "Summarize"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Split Files').first().json.cfg.slack_channel, text: $json.text }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2480,
+        300
+      ],
+      "id": "71edaffe-25ab-5452-8136-10d0358b439f",
+      "name": "Slack Summary"
+    },
+    {
+      "parameters": {
+        "content": "## RC-1 CV Intake\n**Before the first run**\n1. Node **Split Files** (top of the code) holds the Supabase URL, the Gemini model and the Slack log channel.\n2. Credentials: **Gemini Extract** = Google Gemini(PaLM) API, **Save to Supabase** and **Store Original File** = Supabase API, **Slack Summary** = Header Auth (Name: Authorization, Value: Bearer xoxb-...).\n\n**What happens**\nUpload form -> one item per file (the original file is also saved in the cvs storage bucket, so recruiters can open every CV, even an unreadable one) -> text PDFs and Word files are turned into text, image-only PDFs are sent to Gemini as a scan (OCR) -> Gemini returns the CV facts as JSON -> database function stores, replaces or ignores the CV -> unreadable files are flagged, never skipped -> one Slack summary.",
+        "height": 330,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -120
+      ],
+      "id": "1b256306-42b6-5edd-ab63-34dfbeb786cb",
+      "name": "Setup Notes"
+    }
+  ],
+  "connections": {
+    "CV Upload Form": {
+      "main": [
+        [
+          {
+            "node": "Split Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Files": {
+      "main": [
+        [
+          {
+            "node": "Store Original File",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "File Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Type": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unzip DOCX",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Join Files",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Join Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unzip DOCX": {
+      "main": [
+        [
+          {
+            "node": "DOCX to Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DOCX to Text": {
+      "main": [
+        [
+          {
+            "node": "Join Files",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Join Files": {
+      "main": [
+        [
+          {
+            "node": "Build Extraction Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Extraction Request": {
+      "main": [
+        [
+          {
+            "node": "Gemini Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Extract": {
+      "main": [
+        [
+          {
+            "node": "Build Candidate Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Candidate Record": {
+      "main": [
+        [
+          {
+            "node": "Save to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize": {
+      "main": [
+        [
+          {
+            "node": "Slack Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
